@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1600px;
+      height: 812px;
+      background: #ffffff;
+      font-family: "PingFang SC", -apple-system, BlinkMacSystemFont, "Hiragino Sans GB", "Noto Sans SC", sans-serif;
+      color: #111827;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+    .canvas {
+      position: relative;
+      width: 1600px;
+      height: 812px;
+      padding: 26px 44px 28px;
+      display: flex;
+      flex-direction: column;
+    }
+    .header {
+      text-align: center;
+      margin-bottom: 22px;
+    }
+    .title {
+      font-size: 34px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      color: #0f172a;
+      margin-bottom: 6px;
+    }
+    .subtitle {
+      font-size: 16.5px;
+      font-weight: 500;
+      color: #64748b;
+      letter-spacing: 0.4px;
+    }
+    .grid {
+      position: relative;
+      flex: 1;
+      display: grid;
+      grid-template-columns: 420px 1fr 420px;
+      gap: 40px;
+      align-items: stretch;
+    }
+    .col {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      z-index: 2;
+    }
+    .pillar {
+      flex: 1;
+      border-radius: 18px;
+      padding: 20px 24px;
+      border: 2px solid;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+    }
+    .pillar.blue { background: #eef6ff; border-color: #60a5fa; }
+    .pillar.teal { background: #ecfdf5; border-color: #34d399; }
+    .pillar.purple { background: #f5f3ff; border-color: #a78bfa; }
+    .pillar.amber { background: #fff7ed; border-color: #fb923c; }
+
+    .pillar h2 {
+      font-size: 21px;
+      font-weight: 700;
+      margin-bottom: 16px;
+      color: #0f172a;
+    }
+    .pillar ul {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .pillar li {
+      position: relative;
+      padding-left: 18px;
+      font-size: 16px;
+      line-height: 1.5;
+      color: #1e293b;
+      font-weight: 500;
+    }
+    .pillar li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 9px;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #334155;
+    }
+    .pillar.blue li::before { background: #2563eb; }
+    .pillar.teal li::before { background: #059669; }
+    .pillar.purple li::before { background: #7c3aed; }
+    .pillar.amber li::before { background: #ea580c; }
+
+    .hub {
+      z-index: 2;
+      background: #eef2ff;
+      border: 2.5px solid #6366f1;
+      border-radius: 22px;
+      padding: 20px 24px 18px;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 8px 24px rgba(79, 70, 229, 0.08);
+    }
+    .hub-title {
+      text-align: center;
+      font-size: 22px;
+      font-weight: 800;
+      color: #1e1b4b;
+      margin-bottom: 3px;
+    }
+    .hub-sub {
+      text-align: center;
+      font-size: 14px;
+      color: #4338ca;
+      font-weight: 600;
+      margin-bottom: 16px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .quad-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: 1fr 1fr;
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+    .qcard {
+      border-radius: 14px;
+      padding: 14px 14px;
+      border: 2px solid;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+    }
+    .qcard.hot { background: #fef3c7; border-color: #f59e0b; }
+    .qcard.cold { background: #d1fae5; border-color: #10b981; }
+    .qcard-tag {
+      font-size: 12px;
+      font-weight: 700;
+      padding: 2px 10px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+    .qcard.hot .qcard-tag { background: rgba(217, 119, 6, 0.14); color: #92400e; }
+    .qcard.cold .qcard-tag { background: rgba(5, 150, 105, 0.14); color: #065f46; }
+    .qcard h3 {
+      font-size: 21px;
+      font-weight: 800;
+      color: #0f172a;
+      margin-bottom: 8px;
+    }
+    .qcard p {
+      font-size: 14.5px;
+      line-height: 1.45;
+      color: #334155;
+      font-weight: 500;
+    }
+    .domain-bar {
+      background: #f3e8ff;
+      border: 2px solid #9333ea;
+      border-radius: 14px;
+      padding: 14px 18px;
+      text-align: center;
+    }
+    .domain-bar .row1 {
+      font-size: 16px;
+      font-weight: 700;
+      color: #3b0764;
+      margin-bottom: 4px;
+    }
+    .domain-bar .row2 {
+      font-size: 13.5px;
+      font-weight: 500;
+      color: #6b21a8;
+    }
+    .connectors {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 1;
+    }
+  </style>
+</head>
+<body>
+  <div class="canvas">
+    <div class="header">
+      <div class="title">多 Agent 共享记忆系统能力全景图</div>
+      <div class="subtitle">服务不调用外部模型 · 无第三方 npm 运行依赖 · 本地优先 · 大白话可读 · 全周期可回溯</div>
+    </div>
+
+    <div class="grid">
+      <svg class="connectors" viewBox="0 0 1512 666" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#3b82f6" />
+          </marker>
+          <marker id="arrowTeal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#10b981" />
+          </marker>
+          <marker id="arrowPurple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#8b5cf6" />
+          </marker>
+          <marker id="arrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#f97316" />
+          </marker>
+        </defs>
+        <line x1="422" y1="162" x2="458" y2="162" stroke="#3b82f6" stroke-width="3" marker-end="url(#arrowBlue)" marker-start="url(#arrowBlue)" />
+        <line x1="422" y1="504" x2="458" y2="504" stroke="#10b981" stroke-width="3" marker-end="url(#arrowTeal)" marker-start="url(#arrowTeal)" />
+        <line x1="1054" y1="162" x2="1090" y2="162" stroke="#8b5cf6" stroke-width="3" marker-end="url(#arrowPurple)" marker-start="url(#arrowPurple)" />
+        <line x1="1054" y1="504" x2="1090" y2="504" stroke="#f97316" stroke-width="3" marker-end="url(#arrowAmber)" marker-start="url(#arrowAmber)" />
+      </svg>
+
+      <!-- Left Column -->
+      <div class="col">
+        <div class="pillar blue">
+          <h2>1. 多端无感接入与互通</h2>
+          <ul>
+            <li>Antigravity（原生三件套 Hooks + MCP）</li>
+            <li>Codex（共用 AGENTS.md + MCP + 定时沉淀）</li>
+            <li>成品自建 Agent（SessionStart 动态注协议 + REST/MCP）</li>
+          </ul>
+        </div>
+        <div class="pillar teal">
+          <h2>2. 精准减少无依据引用与大白话规范</h2>
+          <ul>
+            <li>项目与分支筛选（项目 + 分支 + TTL）</li>
+            <li>极简目录按需深读 + 精确实体高阈值命中</li>
+            <li>全链路强制大白话简体中文（拒绝机器腔）</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Center Hub -->
+      <div class="hub">
+        <div class="hub-title">统一本地记忆底座</div>
+        <div class="hub-sub">~/.agent-memory · Markdown/YAML 真源 · Git 版本留痕</div>
+        <div class="quad-grid">
+          <div class="qcard hot">
+            <span class="qcard-tag">短期 · 进展</span>
+            <h3>短期进展流</h3>
+            <p>允许试错与反复<br/>三栏大白话结构</p>
+          </div>
+          <div class="qcard hot">
+            <span class="qcard-tag">短期 · 事实</span>
+            <h3>候选事实池</h3>
+            <p>表映射 / 口径线索<br/>强制证据分级</p>
+          </div>
+          <div class="qcard cold">
+            <span class="qcard-tag">长期 · 事实</span>
+            <h3>长期权威事实库</h3>
+            <p>表映射 / 指标口径<br/>当前有效版本 · 版本覆盖</p>
+          </div>
+          <div class="qcard cold">
+            <span class="qcard-tag">长期 · 经验</span>
+            <h3>长期经验案例库</h3>
+            <p>排障结论与避坑指南<br/>历史归档完整可查</p>
+          </div>
+        </div>
+        <div class="domain-bar">
+          <div class="row1">正交三分类标签：💼 工作 &nbsp;｜&nbsp; 📚 学习 &nbsp;｜&nbsp; 🧪 探索尝试</div>
+          <div class="row2">宿主大模型强制语义分类 + 控制台一键手动改分类并锁定</div>
+        </div>
+      </div>
+
+      <!-- Right Column -->
+      <div class="col">
+        <div class="pillar purple">
+          <h2>3. 自动化冷热沉淀闭环</h2>
+          <ul>
+            <li>Stop Hook 漏写拦截兜底（本轮精准隔离）</li>
+            <li>每日 23:30 定时沉淀 + /memory-consolidate</li>
+            <li>拦截纯猜测 · 冲突入审阅 · 经验自动蒸馏</li>
+          </ul>
+        </div>
+        <div class="pillar amber">
+          <h2>4. 可视化治理与双月总结</h2>
+          <ul>
+            <li>本地 Web 控制台（127.0.0.1:8765 · 桌面直达）</li>
+            <li>7 大视图 · 去绝对路径 · 在线改分类与审批</li>
+            <li>工作时间轴回溯 · 按「只看工作」导出双月总结</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

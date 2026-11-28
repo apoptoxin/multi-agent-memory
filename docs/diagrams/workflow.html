@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1600px;
+      height: 812px;
+      background: #ffffff;
+      font-family: "PingFang SC", -apple-system, BlinkMacSystemFont, "Hiragino Sans GB", "Noto Sans SC", sans-serif;
+      color: #0f172a;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+    .canvas {
+      width: 1600px;
+      height: 812px;
+      padding: 24px 40px 26px;
+      display: flex;
+      flex-direction: column;
+    }
+    .title {
+      text-align: center;
+      font-size: 34px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      color: #0f172a;
+      margin-bottom: 18px;
+    }
+    .stages {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 390px 36px 390px 36px 1fr;
+      align-items: stretch;
+      margin-bottom: 16px;
+    }
+    .arrow-h {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .stage {
+      border-radius: 20px;
+      overflow: hidden;
+      border: 1.5px solid;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+    }
+    .stage.s1 { background: #eff6ff; border-color: #93c5fd; }
+    .stage.s2 { background: #f5f3ff; border-color: #c4b5fd; }
+    .stage.s3 { background: #f0fdfa; border-color: #5eead4; }
+
+    .stage-head {
+      padding: 15px 18px;
+      text-align: center;
+      font-size: 19px;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .s1 .stage-head { background: #dbeafe; }
+    .s2 .stage-head { background: #ede9fe; }
+    .s3 .stage-head { background: #ccfbf1; }
+
+    .stage-body {
+      flex: 1;
+      padding: 18px 18px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+    }
+
+    .node {
+      background: #ffffff;
+      border: 2px solid;
+      border-radius: 14px;
+      padding: 12px 18px;
+      text-align: center;
+      font-size: 16.5px;
+      font-weight: 700;
+      color: #0f172a;
+      width: 100%;
+    }
+    .node.blue { border-color: #3b82f6; }
+    .node.purple { border-color: #8b5cf6; }
+    .node.teal { border-color: #0d9488; }
+    .node.slate { border-color: #64748b; }
+
+    .mid-row {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 1.25fr 28px 1fr;
+      align-items: center;
+    }
+    .dashed-badge {
+      background: #f8fafc;
+      border: 2px dashed #64748b;
+      border-radius: 12px;
+      padding: 10px 10px;
+      text-align: center;
+      font-size: 14px;
+      font-weight: 700;
+      color: #334155;
+      line-height: 1.4;
+    }
+    .split-2 {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .amber-pill {
+      background: #fef3c7;
+      border: 2px solid #d97706;
+      border-radius: 18px;
+      padding: 16px 12px;
+      text-align: center;
+      font-size: 15px;
+      font-weight: 700;
+      color: #1e293b;
+      line-height: 1.5;
+    }
+    .amber-pill span {
+      display: block;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: #78350f;
+      margin-top: 6px;
+    }
+    .gray-card {
+      background: #eef2f6;
+      border: 2px solid #64748b;
+      border-radius: 16px;
+      padding: 14px 12px;
+      text-align: center;
+      font-size: 14.5px;
+      font-weight: 700;
+      color: #1e293b;
+      line-height: 1.55;
+    }
+    .round-pill {
+      background: #eef2f6;
+      border: 2px solid #64748b;
+      border-radius: 999px;
+      padding: 12px 20px;
+      text-align: center;
+      font-size: 15.5px;
+      font-weight: 700;
+      color: #0f172a;
+      width: 100%;
+    }
+
+    /* Stage 3 inner grid */
+    .s3-grid {
+      flex: 1;
+      width: 100%;
+      padding: 20px 20px;
+      display: grid;
+      grid-template-columns: 220px 36px 1fr;
+      align-items: center;
+    }
+    .s3-left {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 18px;
+    }
+    .decision-box {
+      background: #ffffff;
+      border: 2.5px solid #0f766e;
+      border-radius: 18px;
+      padding: 22px 16px;
+      text-align: center;
+      font-size: 16px;
+      font-weight: 800;
+      color: #0f172a;
+      line-height: 1.55;
+      width: 100%;
+      box-shadow: 0 4px 12px rgba(15, 118, 110, 0.08);
+    }
+    .s3-outcomes {
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+    .outcome {
+      border-radius: 16px;
+      overflow: hidden;
+      border: 2px solid;
+      background: #ffffff;
+    }
+    .outcome.neutral { border-color: #cbd5e1; }
+    .outcome.active { border-color: #10b981; background: #ecfdf5; }
+    .outcome-head {
+      padding: 11px 16px;
+      font-size: 16.5px;
+      font-weight: 800;
+    }
+    .outcome.neutral .outcome-head { background: #e2e8f0; color: #0f172a; }
+    .outcome.active .outcome-head { background: #10b981; color: #ffffff; }
+    .outcome-body {
+      padding: 16px 18px;
+      font-size: 15.5px;
+      line-height: 1.7;
+      font-weight: 600;
+      color: #1e293b;
+    }
+
+    .footer {
+      background: #fef9c3;
+      border: 2px solid #ca8a04;
+      border-radius: 14px;
+      padding: 15px 24px;
+      text-align: center;
+      font-size: 16.5px;
+      font-weight: 700;
+      color: #422006;
+    }
+  </style>
+</head>
+<body>
+  <div class="canvas">
+    <div class="title">端到端记忆流转与减少无依据引用精准注入流程</div>
+
+    <div class="stages">
+      <!-- Stage 1 -->
+      <div class="stage s1">
+        <div class="stage-head">1. 热写入环（秒级 · Agent A 收尾）</div>
+        <div class="stage-body">
+          <div class="node blue">Agent A 完成排查 / 改动</div>
+          <svg width="24" height="28" viewBox="0 0 24 28"><path d="M12 2V24M12 24L6 17M12 24L18 17" stroke="#334155" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+          <div class="mid-row">
+            <div class="node slate" style="font-size:15.5px;padding:12px 10px;">调 MCP 提交短期记忆<br/><span style="font-size:12.5px;font-weight:500;color:#475569;">必填语义分类 + 大白话</span></div>
+            <svg width="28" height="20" viewBox="0 0 28 20"><path d="M26 10H4M4 10L10 5M4 10L10 15" stroke="#64748b" stroke-width="2.2" stroke-dasharray="4 3" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+            <div class="dashed-badge">Stop Hook<br/>漏写拦截兜底</div>
+          </div>
+          <svg width="220" height="32" viewBox="0 0 220 32"><path d="M110 2V14M40 14H180M40 14V28M40 28L34 21M40 28L46 21M180 14V28M180 28L174 21M180 28L186 21" stroke="#334155" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+          <div class="split-2">
+            <div class="amber-pill">
+              写进展卡片
+              <span>搞定了 / 排除了坑 / 下一步</span>
+            </div>
+            <div class="amber-pill">
+              写候选事实
+              <span>附带 SQL / DDL 证据等级</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="arrow-h">
+        <svg width="30" height="24" viewBox="0 0 30 24"><path d="M2 12H26M26 12L19 6M26 12L19 18" stroke="#334155" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+      </div>
+
+      <!-- Stage 2 -->
+      <div class="stage s2">
+        <div class="stage-head">2. 冷沉淀环（结项 / 定时 23:30）</div>
+        <div class="stage-body">
+          <div class="node purple">证据门控与冲突消解</div>
+          <svg width="220" height="32" viewBox="0 0 220 32"><path d="M110 2V14M45 14H175M45 14V28M45 28L39 21M45 28L51 21M175 14V28M175 28L169 21M175 28L181 21" stroke="#334155" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+          <div class="split-2">
+            <div class="gray-card">
+              过滤纯猜测<br/>↓<br/>晋升长期权威事实库<br/><span style="font-size:12.5px;color:#475569;">（冲突项入人工审阅）</span>
+            </div>
+            <div class="gray-card">
+              去粗取精<br/>↓<br/>蒸馏长期经验库<br/><span style="font-size:12.5px;color:#475569;">+ 防重名历史归档</span>
+            </div>
+          </div>
+          <svg width="220" height="32" viewBox="0 0 220 32"><path d="M45 2V14M175 2V14M45 14H175M110 14V28M110 28L104 21M110 28L116 21" stroke="#334155" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+          <div class="round-pill">自动刷新 SQLite 实体 &amp; FTS5 索引</div>
+        </div>
+      </div>
+
+      <div class="arrow-h">
+        <svg width="30" height="24" viewBox="0 0 30 24"><path d="M2 12H26M26 12L19 6M26 12L19 18" stroke="#334155" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+      </div>
+
+      <!-- Stage 3 -->
+      <div class="stage s3">
+        <div class="stage-head">3. 精准路由环（本地检索 · Agent B 接手）</div>
+        <div class="s3-grid">
+          <div class="s3-left">
+            <div class="node teal">Agent B 收到新任务</div>
+            <svg width="24" height="34" viewBox="0 0 24 34"><path d="M12 2V30M12 30L6 23M12 30L18 23" stroke="#0f766e" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+            <div class="decision-box">项目与分支筛选 +<br/>实体与目录<br/>相关性判断</div>
+          </div>
+
+          <svg width="36" height="340" viewBox="0 0 36 340" fill="none">
+            <path d="M0 198 H18 V76 H34 M34 76 L27 70 M34 76 L27 82" stroke="#334155" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M18 198 V264 H34 M34 264 L27 258 M34 264 L27 270" stroke="#059669" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+
+          <div class="s3-outcomes">
+            <div class="outcome neutral">
+              <div class="outcome-head">✅ 场景 A：与历史无关的新任务</div>
+              <div class="outcome-body">
+                仅给极简目录（≤ 150 tokens）<br/>
+                → 实体未命中 → 注入为空<br/>
+                → 避免注入无关记忆
+              </div>
+            </div>
+            <div class="outcome active">
+              <div class="outcome-head">🎯 场景 B：相关任务接续</div>
+              <div class="outcome-body">
+                精准命中权威表 / 口径事实 + 目录定位<br/>
+                → 主 Agent 按需调 read_thread 读避坑进展<br/>
+                → 接续任务
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="footer">
+      4. 人工治理与回溯闭环：Web 控制台在线审批冲突 / 手动改分类锁定 / 编辑 Markdown 真源 → Git 留痕 → SQLite 重建索引 → 供后续检索使用 · 支持随时导出双月总结
+    </div>
+  </div>
+</body>
+</html>

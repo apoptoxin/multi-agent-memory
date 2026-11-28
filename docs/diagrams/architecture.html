@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1600px;
+      height: 812px;
+      background: #ffffff;
+      font-family: "PingFang SC", -apple-system, BlinkMacSystemFont, "Hiragino Sans GB", "Noto Sans SC", sans-serif;
+      color: #0f172a;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+    .canvas {
+      width: 1600px;
+      height: 812px;
+      padding: 24px 44px 26px;
+      display: flex;
+      flex-direction: column;
+    }
+    .title {
+      text-align: center;
+      font-size: 34px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      color: #0f172a;
+      margin-bottom: 18px;
+    }
+    .layers {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .layer {
+      border-radius: 16px;
+      padding: 12px 20px 14px;
+      border: 2px solid;
+      box-shadow: 0 3px 10px rgba(15, 23, 42, 0.04);
+    }
+    .layer.l1 { background: #f1f5f9; border-color: #94a3b8; }
+    .layer.l2 { background: #ecfeff; border-color: #06b6d4; }
+    .layer.l3 { background: #f5f3ff; border-color: #8b5cf6; }
+    .layer.l4 { background: #f8fafc; border-color: #94a3b8; }
+
+    .layer-head {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      margin-bottom: 10px;
+    }
+    .layer-tag {
+      position: absolute;
+      left: 0;
+      font-size: 13px;
+      font-weight: 800;
+      color: #475569;
+      background: rgba(255, 255, 255, 0.85);
+      padding: 2px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(148, 163, 184, 0.45);
+    }
+    .layer-title {
+      font-size: 19px;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .row-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+    }
+    .row-5 {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 12px;
+    }
+    .row-3 {
+      display: grid;
+      grid-template-columns: 1fr 1.1fr 1.2fr;
+      gap: 14px;
+    }
+    .box {
+      background: #ffffff;
+      border-radius: 11px;
+      padding: 10px 12px;
+      border: 1.5px solid;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      min-height: 66px;
+    }
+    .l1 .box { border-color: #64748b; }
+    .l2 .box { border-color: #0891b2; }
+    .l3 .box { border-color: #7c3aed; }
+
+    .box-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: #0f172a;
+      margin-bottom: 3px;
+    }
+    .box-sub {
+      font-size: 13px;
+      color: #475569;
+      font-weight: 500;
+      line-height: 1.3;
+    }
+
+    .storage-group {
+      border-radius: 12px;
+      padding: 10px 12px 12px;
+      border: 2px solid;
+      text-align: center;
+    }
+    .storage-group.hot { background: #fef3c7; border-color: #f59e0b; }
+    .storage-group.cold { background: #d1fae5; border-color: #10b981; }
+    .storage-group.idx { background: #e2e8f0; border-color: #64748b; }
+
+    .sg-title {
+      font-size: 16px;
+      font-weight: 800;
+      color: #0f172a;
+      margin-bottom: 8px;
+    }
+    .pills {
+      display: flex;
+      gap: 7px;
+      justify-content: center;
+      flex-wrap: nowrap;
+    }
+    .pill {
+      background: #ffffff;
+      border: 1px solid rgba(15, 23, 42, 0.14);
+      border-radius: 999px;
+      padding: 5px 10px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #1e293b;
+      white-space: nowrap;
+    }
+
+    .arrow-band {
+      height: 24px;
+      display: flex;
+      justify-content: space-around;
+      align-items: center;
+      padding: 0 90px;
+    }
+  </style>
+</head>
+<body>
+  <div class="canvas">
+    <div class="title">多 Agent 共享记忆系统总体技术架构图</div>
+
+    <div class="layers">
+      <!-- Layer 1 -->
+      <div class="layer l1">
+        <div class="layer-head">
+          <span class="layer-tag">Layer 1</span>
+          <span class="layer-title">接入与交互层</span>
+        </div>
+        <div class="row-4">
+          <div class="box">
+            <div class="box-title">Antigravity</div>
+            <div class="box-sub">原生 MCP + 三件套 Hooks</div>
+          </div>
+          <div class="box">
+            <div class="box-title">Codex</div>
+            <div class="box-sub">共用 AGENTS.md + MCP + exec</div>
+          </div>
+          <div class="box">
+            <div class="box-title">自建 / 成品 Agent</div>
+            <div class="box-sub">MCP / 零依赖 REST 客户端</div>
+          </div>
+          <div class="box">
+            <div class="box-title">本地 Web 控制台 &amp; 桌面入口</div>
+            <div class="box-sub">7 大视图 · 去绝对路径 · 在线治理</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="arrow-band">
+        <svg width="24" height="26" viewBox="0 0 24 26"><path d="M12 2V24M12 2L6 8M12 2L18 8M12 24L6 18M12 24L18 18" stroke="#64748b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+        <svg width="24" height="26" viewBox="0 0 24 26"><path d="M12 2V24M12 2L6 8M12 2L18 8M12 24L6 18M12 24L18 18" stroke="#64748b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+        <svg width="24" height="26" viewBox="0 0 24 26"><path d="M12 2V24M12 2L6 8M12 2L18 8M12 24L6 18M12 24L18 18" stroke="#64748b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+        <svg width="24" height="26" viewBox="0 0 24 26"><path d="M12 2V24M12 2L6 8M12 2L18 8M12 24L6 18M12 24L18 18" stroke="#64748b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+      </div>
+
+      <!-- Layer 2 -->
+      <div class="layer l2">
+        <div class="layer-head">
+          <span class="layer-tag">Layer 2</span>
+          <span class="layer-title">单进程双协议服务与接口层（Node.js v24 零依赖 · macOS launchd 常驻 127.0.0.1:8765）</span>
+        </div>
+        <div class="row-4">
+          <div class="box">
+            <div class="box-title">Streamable HTTP / Stdio MCP</div>
+            <div class="box-sub">7 大标准读写与回溯工具</div>
+          </div>
+          <div class="box">
+            <div class="box-title">轻量 REST API</div>
+            <div class="box-sub">/v1/route · /session · /domain · /timeline</div>
+          </div>
+          <div class="box">
+            <div class="box-title">Hooks 离线兜底适配器</div>
+            <div class="box-sub">HTTP 优先 · 本地 SQLite 自动降级</div>
+          </div>
+          <div class="box">
+            <div class="box-title">mem CLI 运维工具</div>
+            <div class="box-sub">status / review / consolidate / recap</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="arrow-band">
+        <svg width="24" height="26" viewBox="0 0 24 26"><path d="M12 2V24M12 2L6 8M12 2L18 8M12 24L6 18M12 24L18 18" stroke="#64748b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+        <svg width="24" height="26" viewBox="0 0 24 26"><path d="M12 2V24M12 2L6 8M12 2L18 8M12 24L6 18M12 24L18 18" stroke="#64748b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+        <svg width="24" height="26" viewBox="0 0 24 26"><path d="M12 2V24M12 2L6 8M12 2L18 8M12 24L6 18M12 24L18 18" stroke="#64748b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+        <svg width="24" height="26" viewBox="0 0 24 26"><path d="M12 2V24M12 2L6 8M12 2L18 8M12 24L6 18M12 24L18 18" stroke="#64748b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+      </div>
+
+      <!-- Layer 3 -->
+      <div class="layer l3">
+        <div class="layer-head">
+          <span class="layer-tag">Layer 3</span>
+          <span class="layer-title">核心记忆引擎层（复用宿主大模型 · 服务不调用外部模型）</span>
+        </div>
+        <div class="row-5">
+          <div class="box">
+            <div class="box-title">M1 协议与 Stop Gate</div>
+            <div class="box-sub">本轮 transcript 精准防漏写</div>
+          </div>
+          <div class="box">
+            <div class="box-title">M2 短期规范化</div>
+            <div class="box-sub">三栏大白话 + 必填语义分类</div>
+          </div>
+          <div class="box">
+            <div class="box-title">M5 异步冷沉淀</div>
+            <div class="box-sub">证据门控 · 冲突审阅 · 经验蒸馏</div>
+          </div>
+          <div class="box">
+            <div class="box-title">M6 减少无依据引用路由</div>
+            <div class="box-sub">硬隔离 · 实体门控 · 协议动态注入</div>
+          </div>
+          <div class="box">
+            <div class="box-title">M8 时间轴引擎</div>
+            <div class="box-sub">活跃 + 归档聚合 · 双月总结</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="arrow-band">
+        <svg width="24" height="26" viewBox="0 0 24 26"><path d="M12 2V24M12 2L6 8M12 2L18 8M12 24L6 18M12 24L18 18" stroke="#64748b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+        <svg width="24" height="26" viewBox="0 0 24 26"><path d="M12 2V24M12 2L6 8M12 2L18 8M12 24L6 18M12 24L18 18" stroke="#64748b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+        <svg width="24" height="26" viewBox="0 0 24 26"><path d="M12 2V24M12 2L6 8M12 2L18 8M12 24L6 18M12 24L18 18" stroke="#64748b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+        <svg width="24" height="26" viewBox="0 0 24 26"><path d="M12 2V24M12 2L6 8M12 2L18 8M12 24L6 18M12 24L18 18" stroke="#64748b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+      </div>
+
+      <!-- Layer 4 -->
+      <div class="layer l4">
+        <div class="layer-head">
+          <span class="layer-tag">Layer 4</span>
+          <span class="layer-title">分层存储真源与纯本地索引层（~/.agent-memory/）</span>
+        </div>
+        <div class="row-3">
+          <div class="storage-group hot">
+            <div class="sg-title">短期热区</div>
+            <div class="pills">
+              <span class="pill">活跃进展 workspaces/</span>
+              <span class="pill">候选事实 staging/</span>
+              <span class="pill">审阅队列</span>
+            </div>
+          </div>
+          <div class="storage-group cold">
+            <div class="sg-title">长期冷区（Git 版本）</div>
+            <div class="pills">
+              <span class="pill">权威事实 facts/</span>
+              <span class="pill">经验案例 lessons/</span>
+              <span class="pill">历史归档 archive/</span>
+            </div>
+          </div>
+          <div class="storage-group idx">
+            <div class="sg-title">纯 SQLite 运行时索引（零向量模型）</div>
+            <div class="pills">
+              <span class="pill">memory.sqlite（实体字典 + FTS5）</span>
+              <span class="pill">session_state.sqlite</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

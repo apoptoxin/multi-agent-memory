@@ -1,0 +1,25 @@
+{
+  "agent-memory-sync": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "\"${HOME}/.local/share/multi-agent-memory/hooks/hook-session-start.sh\"",
+        "timeout": 5
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "\"${HOME}/.local/share/multi-agent-memory/hooks/hook-pre-invocation.sh\"",
+        "timeout": 5
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "\"${HOME}/.local/share/multi-agent-memory/hooks/hook-stop-gate.sh\"",
+        "timeout": 5
+      }
+    ]
+  }
+}

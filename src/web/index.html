@@ -1,0 +1,1581 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agent Memory 控制台 — 多 Agent 共享记忆可视化</title>
+  <style>
+    :root {
+      --bg: #f6f8fb;
+      --surface: #ffffff;
+      --surface-soft: #f9fafc;
+      --border: #e5e9f0;
+      --border-strong: #d3dbe6;
+      --text: #141b26;
+      --text-secondary: #526075;
+      --text-muted: #7b889c;
+      --primary: #2563eb;
+      --primary-soft: #eff6ff;
+      --green: #059669;
+      --green-soft: #ecfdf5;
+      --amber: #d97706;
+      --amber-soft: #fffbeb;
+      --red: #dc2626;
+      --red-soft: #fef2f2;
+      --purple: #7c3aed;
+      --purple-soft: #f5f3ff;
+      --radius: 12px;
+      --shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.03);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+      font-size: 14px;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-logo {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #2563eb, #7c3aed);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.5px;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+    }
+    .brand-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      font: inherit;
+      cursor: pointer;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      padding: 7px 12px;
+      font-size: 13px;
+      font-weight: 500;
+      transition: all 0.15s ease;
+    }
+    button:hover { background: var(--surface-soft); border-color: #b7c3d4; }
+    button.primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+    button.primary:hover { background: #1d4ed8; }
+    button.purple {
+      background: var(--purple);
+      border-color: var(--purple);
+      color: #fff;
+    }
+    button.purple:hover { background: #6d28d9; }
+    button.success {
+      background: var(--green);
+      border-color: var(--green);
+      color: #fff;
+    }
+    button.danger {
+      background: #fff;
+      border-color: #fca5a5;
+      color: var(--red);
+    }
+    button.danger:hover { background: var(--red-soft); }
+    button.sm { padding: 4px 9px; font-size: 12px; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .container {
+      max-width: 1260px;
+      margin: 0 auto;
+      padding: 20px 24px 48px;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      box-shadow: var(--shadow);
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.12s ease;
+    }
+    .kpi:hover { transform: translateY(-1px); border-color: var(--border-strong); }
+    .kpi-label {
+      font-size: 12px;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .kpi-val {
+      font-size: 26px;
+      font-weight: 700;
+      margin: 4px 0 2px;
+      letter-spacing: -0.5px;
+    }
+    .kpi-meta { font-size: 12px; color: var(--text-muted); }
+    .kpi.fact { border-top: 3px solid var(--green); }
+    .kpi.thread { border-top: 3px solid var(--amber); }
+    .kpi.cand { border-top: 3px solid var(--purple); }
+    .kpi.lesson { border-top: 3px solid var(--primary); }
+    .kpi.review { border-top: 3px solid var(--red); }
+
+    .tabs-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+    }
+    .tabs {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .tab {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      padding: 7px 14px;
+      border-radius: 8px;
+      font-weight: 600;
+    }
+    .tab:hover { background: #eaf0f8; color: var(--text); }
+    .tab.active {
+      background: var(--surface);
+      border-color: var(--border-strong);
+      color: var(--primary);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    }
+
+    .search-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    input[type="text"], textarea, select {
+      font: inherit;
+      padding: 7px 11px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--text);
+      outline: none;
+    }
+    input[type="text"]:focus, textarea:focus, select:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+
+    .card-list {
+      display: grid;
+      gap: 12px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      box-shadow: var(--shadow);
+    }
+    .card-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .card-title {
+      font-size: 15px;
+      font-weight: 700;
+      margin: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .card-meta {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 3px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1.5;
+    }
+    .badge.green { background: var(--green-soft); color: var(--green); }
+    .badge.amber { background: var(--amber-soft); color: var(--amber); }
+    .badge.red { background: var(--red-soft); color: var(--red); }
+    .badge.purple { background: var(--purple-soft); color: var(--purple); }
+    .badge.blue { background: var(--primary-soft); color: var(--primary); }
+    .badge.gray { background: #edf1f7; color: var(--text-secondary); }
+
+    .domain-select {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      cursor: pointer;
+      outline: none;
+      width: auto !important;
+    }
+    .domain-select.work { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+    .domain-select.learning { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+    .domain-select.exploration { background: #f5f3ff; color: #6d28d9; border-color: #ddd6fe; }
+
+    .domain-filter-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+    }
+    .chips {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin: 6px 0 10px;
+    }
+    .chip {
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px 7px;
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .pre-body {
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 11px 13px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 13px;
+      color: #1f2937;
+      margin: 8px 0 0;
+    }
+
+    .cols-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .col-box {
+      border-radius: 8px;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+    }
+    .col-box.confirmed { background: #f2fbf7; border-color: #bbf7d0; }
+    .col-box.ruled-out { background: #fef5f5; border-color: #fecaca; }
+    .col-box.open-next { background: #f3f7ff; border-color: #bfdbfe; }
+    .col-box h4 {
+      margin: 0 0 6px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .col-box.confirmed h4 { color: var(--green); }
+    .col-box.ruled-out h4 { color: var(--red); }
+    .col-box.open-next h4 { color: var(--primary); }
+    .col-box ul {
+      margin: 0;
+      padding-left: 16px;
+      font-size: 13px;
+    }
+    .col-box li { margin-bottom: 4px; }
+
+    .spec-details {
+      margin-top: 10px;
+      border: 1px solid #c7d2fe;
+      background: #f8faff;
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .spec-details summary {
+      cursor: pointer;
+      padding: 9px 13px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #1e40af;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      user-select: none;
+      list-style: none;
+    }
+    .spec-details summary::-webkit-details-marker { display: none; }
+    .spec-details[open] summary {
+      border-bottom: 1px solid #dbeafe;
+      background: #eff6ff;
+    }
+    .spec-grid {
+      display: grid;
+      gap: 10px;
+      padding: 12px 14px;
+    }
+    .spec-sec {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .spec-sec h5 {
+      margin: 0 0 6px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #1d4ed8;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .spec-sec-body {
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 13px;
+      color: #1f2937;
+      line-height: 1.6;
+    }
+
+    .section-title {
+      font-size: 14px;
+      font-weight: 700;
+      margin: 18px 0 10px;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .empty {
+      background: var(--surface);
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius);
+      padding: 36px 20px;
+      text-align: center;
+      color: var(--text-muted);
+    }
+
+    .sim-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    @media (max-width: 860px) {
+      .sim-grid { grid-template-columns: 1fr; }
+    }
+
+    .form-group { margin-bottom: 12px; }
+    .form-group label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin-bottom: 5px;
+    }
+    .form-group input[type="text"],
+    .form-group textarea,
+    .form-group select {
+      width: 100%;
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--surface);
+      border-radius: 14px;
+      width: 100%;
+      max-width: 620px;
+      max-height: 90vh;
+      overflow-y: auto;
+      padding: 20px 22px;
+      box-shadow: 0 20px 50px rgba(15, 23, 42, 0.2);
+    }
+    .modal-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    .modal-head h3 { margin: 0; font-size: 16px; }
+
+    .toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      background: #141b26;
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+      opacity: 0;
+      transform: translateY(10px);
+      transition: all 0.2s ease;
+      pointer-events: none;
+      z-index: 60;
+      max-width: 420px;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    .commit-row {
+      display: flex;
+      gap: 10px;
+      align-items: baseline;
+      padding: 6px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+    }
+    .commit-row:last-child { border-bottom: none; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo">M</div>
+      <div>
+        <h1>Agent Memory 可视化控制台</h1>
+        <div class="brand-sub" id="homeDirLabel">连接中...</div>
+      </div>
+    </div>
+    <div class="actions">
+      <button onclick="openFactModal()">➕ 新增权威事实</button>
+      <button class="purple" id="btnConsolidate" onclick="runConsolidate()">⚡ 立即冷沉淀</button>
+      <button onclick="runReindex()">🔄 重建索引</button>
+      <button class="primary" onclick="loadData()">刷新数据</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="kpi-grid">
+      <div class="kpi fact" onclick="switchTab('facts')">
+        <div class="kpi-label"><span>长期权威事实</span><span class="badge green">长期 · 事实</span></div>
+        <div class="kpi-val" id="kpiFacts">-</div>
+        <div class="kpi-meta" id="kpiFactsMeta">加载中</div>
+      </div>
+      <div class="kpi thread" onclick="switchTab('threads')">
+        <div class="kpi-label"><span>短期活跃进展</span><span class="badge amber">短期 · 进展</span></div>
+        <div class="kpi-val" id="kpiThreads">-</div>
+        <div class="kpi-meta" id="kpiThreadsMeta">加载中</div>
+      </div>
+      <div class="kpi cand" onclick="switchTab('staging')">
+        <div class="kpi-label"><span>候选事实 & 待审阅</span><span class="badge purple">缓冲门控</span></div>
+        <div class="kpi-val" id="kpiStaging">-</div>
+        <div class="kpi-meta" id="kpiStagingMeta">加载中</div>
+      </div>
+      <div class="kpi lesson" onclick="switchTab('lessons')">
+        <div class="kpi-label"><span>长期经验案例库</span><span class="badge blue">长期 · 经验</span></div>
+        <div class="kpi-val" id="kpiLessons">-</div>
+        <div class="kpi-meta" id="kpiLessonsMeta">从试错弯路蒸馏</div>
+      </div>
+    </section>
+
+    <div class="tabs-bar">
+      <div class="tabs">
+        <button class="tab active" data-tab="threads" onclick="switchTab('threads')">短期进展流</button>
+        <button class="tab" data-tab="facts" onclick="switchTab('facts')">长期权威事实库</button>
+        <button class="tab" data-tab="staging" onclick="switchTab('staging')">候选池与人工审阅</button>
+        <button class="tab" data-tab="lessons" onclick="switchTab('lessons')">长期经验库</button>
+        <button class="tab" data-tab="timeline" onclick="switchTab('timeline')">📅 工作回顾 / 双月总结</button>
+        <button class="tab" data-tab="simulator" onclick="switchTab('simulator')">精准路由实验室</button>
+        <button class="tab" data-tab="audit" onclick="switchTab('audit')">Git 变更记录</button>
+      </div>
+      <div class="search-box">
+        <input type="text" id="globalFilter" placeholder="搜索实体、表名、进展或关键词..." oninput="renderCurrentTab()" style="width: 250px;" />
+      </div>
+    </div>
+
+    <div id="tabContent"></div>
+  </main>
+
+  <!-- 新增 / 编辑权威事实弹窗 -->
+  <div class="modal-backdrop" id="factModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="factModalTitle">新增长期权威事实</h3>
+        <button class="sm" onclick="closeFactModal()">关闭</button>
+      </div>
+      <input type="hidden" id="fId" />
+      <input type="hidden" id="fSupersedeId" />
+      <div class="form-group">
+        <label>核心实体 / 指标 / 表名 *</label>
+        <input type="text" id="fEntity" placeholder="例如 DemoCatalog / demo_catalog / demo_accounts" />
+      </div>
+      <div class="form-group">
+        <label>归属大类</label>
+        <select id="fDomain">
+          <option value="work">💼 工作</option>
+          <option value="learning">📚 学习</option>
+          <option value="exploration">🧪 探索尝试</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>分类</label>
+        <select id="fCategory">
+          <option value="metric_definition">指标口径（metric_definition）</option>
+          <option value="table_mapping">数据表映射（table_mapping）</option>
+          <option value="domain_rule">业务规则（domain_rule）</option>
+          <option value="system_constraint">系统约束（system_constraint）</option>
+          <option value="general">通用事实（general）</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>别名 / 同义词（英文逗号分隔，便于中文精准命中）</label>
+        <input type="text" id="fAliases" placeholder="例如 示例目录, 演示商品" />
+      </div>
+      <div class="form-group">
+        <label>关联数据表（英文逗号分隔）</label>
+        <input type="text" id="fTables" placeholder="demo_catalog, demo_accounts" />
+      </div>
+      <div class="form-group">
+        <label>事实与口径正文（Markdown，建议使用简体中文）*</label>
+        <textarea id="fBody" rows="7" placeholder="## 事实与口径定义&#10;- 主表：...&#10;- 过滤规则：..."></textarea>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px;">
+        <button onclick="closeFactModal()">取消</button>
+        <button class="primary" onclick="submitFact()">保存并刷新索引</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    let STATE = null;
+    let CURRENT_TAB = 'threads';
+    let SHOW_INACTIVE_FACTS = false;
+    let FACT_CATEGORY_FILTER = 'all';
+    let DOMAIN_FILTER = 'all';
+    let TIMELINE_DATA = null;
+    let TIMELINE_OPTS = { days: 60, from: '', to: '', domain: 'all', includeTemp: false };
+
+    const DOMAIN_META = {
+      work: { label: '💼 工作', short: '工作' },
+      learning: { label: '📚 学习', short: '学习' },
+      exploration: { label: '🧪 探索尝试', short: '探索尝试' },
+    };
+
+    function setDomainFilter(dom) {
+      DOMAIN_FILTER = dom;
+      renderCurrentTab();
+    }
+
+    function renderDomainFilterBar(items) {
+      const counts = { all: items.length, work: 0, learning: 0, exploration: 0 };
+      for (const it of items) {
+        const d = it.domain || 'work';
+        if (counts[d] !== undefined) counts[d] += 1;
+      }
+      const defs = [
+        ['all', `全部 (${counts.all})`],
+        ['work', `💼 工作 (${counts.work})`],
+        ['learning', `📚 学习 (${counts.learning})`],
+        ['exploration', `🧪 探索尝试 (${counts.exploration})`],
+      ];
+      return `<div class="domain-filter-bar">${defs
+        .map(
+          ([k, label]) =>
+            `<button class="sm ${DOMAIN_FILTER === k ? 'primary' : ''}" onclick="setDomainFilter('${k}')">${label}</button>`,
+        )
+        .join('')}</div>`;
+    }
+
+    function renderDomainSelect(payloadObj, currentDomain) {
+      const dom = DOMAIN_META[currentDomain] ? currentDomain : 'work';
+      const encoded = esc(JSON.stringify(payloadObj));
+      return `<select class="domain-select ${dom}" title="点击手动修改分类（修改后会锁定，不被自动覆盖）" data-payload="${encoded}" onchange="onChangeDomain(this)">
+        <option value="work" ${dom === 'work' ? 'selected' : ''}>💼 工作</option>
+        <option value="learning" ${dom === 'learning' ? 'selected' : ''}>📚 学习</option>
+        <option value="exploration" ${dom === 'exploration' ? 'selected' : ''}>🧪 探索尝试</option>
+      </select>`;
+    }
+
+    async function onChangeDomain(selectEl) {
+      const newDomain = selectEl.value;
+      const payload = JSON.parse(selectEl.dataset.payload);
+      selectEl.className = `domain-select ${newDomain}`;
+      try {
+        await api('/v1/domain', {
+          method: 'POST',
+          body: JSON.stringify({ ...payload, domain: newDomain }),
+        });
+        showToast(`分类已改为「${DOMAIN_META[newDomain].label}」（已锁定，不会再被自动覆盖）`);
+        await loadData();
+      } catch (err) {
+        showToast('修改分类失败: ' + err.message);
+      }
+    }
+
+    const CATEGORY_LABELS = {
+      metric_definition: '指标口径',
+      table_mapping: '数据表映射',
+      domain_rule: '业务规则',
+      system_constraint: '系统约束',
+      general: '通用事实',
+    };
+
+    const EVIDENCE_LABELS = {
+      user_confirmed: '本人确认',
+      ddl_or_code_verified: '代码/表结构核实',
+      code_ref: '代码核实',
+      sql_executed: '查询执行验证',
+      test_passed: '测试验证通过',
+      command_verified: '命令执行验证',
+      model_inferred: '模型推测',
+    };
+
+    function friendlyProjectName(repoRoot, fallbackKey) {
+      const raw = String(repoRoot || '').trim();
+      if (!raw || raw === 'global' || fallbackKey === 'global-default') return '全局默认空间';
+      if (raw.includes('/private/var/folders/') || raw.includes('/tmp/')) return '临时自测环境';
+      const parts = raw.replace(/\/+$/, '').split('/').filter(Boolean);
+      const last = parts[parts.length - 1] || fallbackKey || '未归类项目';
+      if (/^[0-9a-f-]{24,}$/i.test(last) && parts.length >= 2) {
+        return parts[parts.length - 2];
+      }
+      return last;
+    }
+
+    function shortRef(ref, repoRoot) {
+      if (!ref) return '';
+      let s = String(ref).trim();
+      if (repoRoot && repoRoot !== 'global' && s.startsWith(repoRoot)) {
+        s = s.slice(repoRoot.length).replace(/^\/+/, '');
+      }
+      // Strip absolute home/workspace prefixes from display labels.
+      s = s
+        .replace(/^\/Users\/[^/]+\/Documents\/workspace\/[^/]+\//, '')
+        .replace(/^\/Users\/[^/]+\/\.[^/]+\//, '')
+        .replace(/^\/Users\/[^/]+\//, '')
+        .replace(/^~\/\.[^/]+\//, '')
+        .replace(/^~\//, '');
+      const segs = s.split('/').filter(Boolean);
+      if (segs.length > 3) return segs.slice(-2).join('/');
+      return s;
+    }
+
+    function cleanDisplayText(text) {
+      if (!text) return '';
+      return String(text)
+        .replace(/\/Users\/[^/\s,，。)）]+\/Documents\/workspace\/([^/\s,，。)）]+)\/([^\s,，。)）]+)/g, '$1/$2')
+        .replace(/\/Users\/[^/\s,，。)）]+\/Documents\/workspace\/([^/\s,，。)）]+)/g, '$1 项目')
+        .replace(/\/Users\/[^/\s,，。)）]+\/\.agent-memory\/?/g, '本地记忆库')
+        .replace(/\/Users\/[^/\s,，。)）]+\//g, '');
+    }
+
+    function renderSpecBlock(specSections, defaultOpen = false) {
+      if (!specSections || typeof specSections !== 'object') return '';
+      const entries = Object.entries(specSections).filter(([, v]) => String(v || '').trim());
+      if (entries.length === 0) return '';
+      return `
+        <details class="spec-details" ${defaultOpen ? 'open' : ''}>
+          <summary>
+            <span>📘 当前最新完整说明书（共 ${entries.length} 节 · 跨 Agent 接力全貌）</span>
+            <span style="font-size:12px;font-weight:500;color:#3b82f6;">点击展开 / 收起</span>
+          </summary>
+          <div class="spec-grid">
+            ${entries
+              .map(
+                ([secTitle, secBody]) => `
+              <div class="spec-sec">
+                <h5>📌 ${esc(secTitle)}</h5>
+                <div class="spec-sec-body">${esc(cleanDisplayText(secBody))}</div>
+              </div>
+            `,
+              )
+              .join('')}
+          </div>
+        </details>
+      `;
+    }
+
+    function esc(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    // Memory fields are data, never JavaScript source. Delegation also avoids
+    // attribute/JS escaping ambiguities for quotes in repository paths and IDs.
+    function actionData(action, payload) {
+      return `data-memory-action="${esc(action)}" data-payload="${esc(JSON.stringify(payload))}"`;
+    }
+
+    document.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-memory-action]');
+      if (!button) return;
+      const payload = JSON.parse(button.dataset.payload);
+      switch (button.dataset.memoryAction) {
+        case 'mark-thread-done':
+          markThreadDone(payload.repo, payload.branch, payload.thread);
+          break;
+        case 'edit-fact':
+          editFact(payload.id, payload.supersede);
+          break;
+        case 'approve-review':
+          approveReview(payload.id);
+          break;
+        case 'reject-review':
+          rejectReview(payload.id);
+          break;
+      }
+    });
+
+    function fmtTime(iso) {
+      if (!iso) return '-';
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return iso;
+      return d.toLocaleString('zh-CN', { hour12: false });
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.remove('show'), 3200);
+    }
+
+    async function api(url, opts = {}) {
+      const res = await fetch(url, {
+        headers: { 'Content-Type': 'application/json' },
+        ...opts,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || '请求失败');
+      return data;
+    }
+
+    async function loadData() {
+      try {
+        TIMELINE_DATA = null;
+        STATE = await api('/v1/dashboard/overview');
+        document.getElementById('homeDirLabel').textContent =
+          `本地多 Agent 共享记忆服务 · 运行中（${STATE.config.host}:${STATE.config.port}）`;
+
+        const activeFacts = STATE.facts.filter((f) => f.status === 'active');
+        const activeThreads = STATE.threads.filter((t) => t.status === 'working');
+        const completedThreads = STATE.threads.filter((t) => t.status !== 'working');
+
+        document.getElementById('kpiFacts').textContent = activeFacts.length;
+        document.getElementById('kpiFactsMeta').textContent =
+          `索引实体词 ${STATE.stats.entityKeys} 个 · 历史旧版 ${STATE.stats.supersededCount} 条`;
+
+        document.getElementById('kpiThreads').textContent = activeThreads.length;
+        document.getElementById('kpiThreadsMeta').textContent =
+          `待沉淀 ${completedThreads.length} 条 · 历史归档 ${STATE.stats.archivedCount || 0} 条`;
+
+        document.getElementById('kpiStaging').textContent =
+          `${STATE.candidates.length} / ${STATE.pendingReviews.length}`;
+        document.getElementById('kpiStagingMeta').textContent =
+          `候选事实 ${STATE.candidates.length} 条 · 待人工审阅 ${STATE.pendingReviews.length} 条`;
+
+        document.getElementById('kpiLessons').textContent = STATE.lessons.length;
+        document.getElementById('kpiLessonsMeta').textContent =
+          `Git 提交留痕 ${STATE.recentCommits.length} 条`;
+
+        renderCurrentTab();
+      } catch (err) {
+        showToast('加载失败: ' + err.message);
+      }
+    }
+
+    function switchTab(tab) {
+      CURRENT_TAB = tab;
+      document.querySelectorAll('.tab').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.tab === tab);
+      });
+      renderCurrentTab();
+    }
+
+    function matchesQuery(text, q) {
+      if (!q) return true;
+      return String(text || '').toLowerCase().includes(q);
+    }
+
+    function renderCurrentTab() {
+      if (!STATE) return;
+      const root = document.getElementById('tabContent');
+      const q = document.getElementById('globalFilter').value.trim().toLowerCase();
+
+      if (CURRENT_TAB === 'threads') return renderThreads(root, q);
+      if (CURRENT_TAB === 'facts') return renderFacts(root, q);
+      if (CURRENT_TAB === 'staging') return renderStaging(root, q);
+      if (CURRENT_TAB === 'lessons') return renderLessons(root, q);
+      if (CURRENT_TAB === 'timeline') return renderTimeline(root, q);
+      if (CURRENT_TAB === 'simulator') return renderSimulator(root);
+      if (CURRENT_TAB === 'audit') return renderAudit(root, q);
+    }
+
+    function renderThreads(root, q) {
+      const filterBar = renderDomainFilterBar(STATE.threads || []);
+      const list = STATE.threads.filter((t) => {
+        if (DOMAIN_FILTER !== 'all' && (t.domain || 'work') !== DOMAIN_FILTER) return false;
+        const specText = Object.entries(t.spec_sections || {})
+          .map(([k, v]) => `${k} ${v}`)
+          .join(' ');
+        return matchesQuery(
+          [t.thread_id, t.summary_1line, t.repo_root, t.git_branch, t.last_agent, specText, ...(t.confirmed || []), ...(t.ruled_out || []), ...(t.open_next || [])].join(' '),
+          q,
+        );
+      });
+
+      if (list.length === 0) {
+        root.innerHTML =
+          filterBar +
+          `<div class="empty">当前分类下没有匹配的短期进展记录。<br/>当 Antigravity / Codex / 自研 Agent 完成实质任务后会自动分类并写入此处。</div>`;
+        return;
+      }
+
+      root.innerHTML = filterBar + `<div class="card-list">${list
+        .map((t) => {
+          const statusBadge =
+            t.status === 'working'
+              ? '<span class="badge amber">进行中</span>'
+              : '<span class="badge gray">已结项 · 待沉淀</span>';
+          const renderUl = (arr) =>
+            arr && arr.length
+              ? `<ul>${arr.map((x) => `<li>${esc(cleanDisplayText(x))}</li>`).join('')}</ul>`
+              : `<div style="color:var(--text-muted);font-size:12px;">（暂无）</div>`;
+          const projLabel = friendlyProjectName(t.repo_root, t.repoKey);
+          const branchPart = t.git_branch && t.git_branch !== 'default' ? ` &nbsp;·&nbsp; 分支: ${esc(t.git_branch)}` : '';
+          const domainPicker = renderDomainSelect(
+            { item_type: 'thread', thread_id: t.thread_id, repo_root: t.repo_root, git_branch: t.git_branch, file_path: t.filePath },
+            t.domain,
+          );
+
+          return `
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">
+                    <span>${esc(cleanDisplayText(t.summary_1line || t.thread_id))}</span>
+                    ${domainPicker}
+                    ${statusBadge}
+                    <span class="badge blue">${esc(t.last_agent)}</span>
+                  </h3>
+                  <div class="card-meta">
+                    项目: <strong>${esc(projLabel)}</strong>${branchPart} &nbsp;·&nbsp; 更新: ${esc(fmtTime(t.updated_at))}
+                  </div>
+                </div>
+                ${
+                  t.status === 'working'
+                    ? `<button class="sm" ${actionData('mark-thread-done', { repo: t.repo_root || '', branch: t.git_branch || '', thread: t.thread_id })}>✅ 标记结项</button>`
+                    : ''
+                }
+              </div>
+              ${
+                (t.touched_files || []).length
+                  ? `<div class="chips">${t.touched_files.map((f) => `<span class="chip mono">${esc(shortRef(f, t.repo_root))}</span>`).join('')}</div>`
+                  : ''
+              }
+              ${renderSpecBlock(t.spec_sections, true)}
+              <div class="cols-3">
+                <div class="col-box confirmed">
+                  <h4>✅ 搞定了 / 确认的结论</h4>
+                  ${renderUl(t.confirmed)}
+                </div>
+                <div class="col-box ruled-out">
+                  <h4>🚫 排除了 / 别踩的坑</h4>
+                  ${renderUl(t.ruled_out)}
+                </div>
+                <div class="col-box open-next">
+                  <h4>👉 下一步打算</h4>
+                  ${renderUl(t.open_next)}
+                </div>
+              </div>
+            </div>
+          `;
+        })
+        .join('')}</div>`;
+    }
+
+    function renderFacts(root, q) {
+      const visibleBase = STATE.facts.filter((f) => SHOW_INACTIVE_FACTS || f.status === 'active');
+      const domainBar = renderDomainFilterBar(visibleBase);
+      const toolbar =
+        domainBar +
+        `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap;">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            ${['all', 'metric_definition', 'table_mapping', 'domain_rule', 'system_constraint', 'general']
+              .map(
+                (cat) =>
+                  `<button class="sm ${FACT_CATEGORY_FILTER === cat ? 'primary' : ''}" onclick="setFactCat('${cat}')">${
+                    cat === 'all' ? '全部类型' : CATEGORY_LABELS[cat]
+                  }</button>`,
+              )
+              .join('')}
+          </div>
+          <label style="font-size:12px;color:var(--text-secondary);display:flex;align-items:center;gap:6px;cursor:pointer;">
+            <input type="checkbox" ${SHOW_INACTIVE_FACTS ? 'checked' : ''} onchange="toggleInactiveFacts(this.checked)" />
+            显示已被覆盖的历史版本
+          </label>
+        </div>
+      `;
+
+      const list = visibleBase.filter((f) => {
+        if (DOMAIN_FILTER !== 'all' && (f.domain || 'work') !== DOMAIN_FILTER) return false;
+        if (FACT_CATEGORY_FILTER !== 'all' && f.category !== FACT_CATEGORY_FILTER) return false;
+        return matchesQuery(
+          [f.entity, f.id, f.category, ...(f.aliases || []), ...(f.related_tables || []), f.body].join(' '),
+          q,
+        );
+      });
+
+      if (list.length === 0) {
+        root.innerHTML =
+          toolbar +
+          `<div class="empty">暂无匹配的长期权威事实。<br/>你可以点击右上角「➕ 新增权威事实」，或从候选事实池执行冷沉淀自动晋升。</div>`;
+        return;
+      }
+
+      const cards = list
+        .map((f) => {
+          const statusBadge =
+            f.status === 'active'
+              ? '<span class="badge green">现行有效</span>'
+              : `<span class="badge gray">旧版本（已替换为新版）</span>`;
+          const evText = (f.evidence || [])
+            .map((e) => {
+              const label = EVIDENCE_LABELS[e.type] || e.type;
+              const ref = shortRef(e.ref);
+              return ref ? `${label}（${ref}）` : label;
+            })
+            .join(' · ');
+          return `
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">
+                    <span>${esc(f.entity)}</span>
+                    ${renderDomainSelect({ item_type: 'fact', id: f.id }, f.domain)}
+                    <span class="badge blue">${esc(CATEGORY_LABELS[f.category] || f.category)}</span>
+                    <span class="badge gray">v${esc(f.version)}</span>
+                    ${statusBadge}
+                  </h3>
+                  <div class="card-meta">
+                    生效日期: ${esc(f.valid_from || '-')} &nbsp;·&nbsp; 更新: ${esc(fmtTime(f.updated_at))}
+                  </div>
+                </div>
+                ${
+                  f.status === 'active'
+                    ? `<div style="display:flex;gap:6px;">
+                        <button class="sm" ${actionData('edit-fact', { id: f.id, supersede: false })}>编辑</button>
+                        <button class="sm" ${actionData('edit-fact', { id: f.id, supersede: true })}>发布新版本</button>
+                      </div>`
+                    : ''
+                }
+              </div>
+              <div class="chips">
+                ${(f.aliases || []).map((a) => `<span class="chip">别名: ${esc(a)}</span>`).join('')}
+                ${(f.related_tables || []).map((tb) => `<span class="chip mono">表: ${esc(tb)}</span>`).join('')}
+              </div>
+              <div class="pre-body">${esc(cleanDisplayText(f.body))}</div>
+              ${evText ? `<div class="card-meta" style="margin-top:8px;">依据来源: ${esc(evText)}</div>` : ''}
+            </div>
+          `;
+        })
+        .join('');
+
+      root.innerHTML = toolbar + `<div class="card-list">${cards}</div>`;
+    }
+
+    function renderStaging(root, q) {
+      const reviews = STATE.pendingReviews.filter((r) =>
+        matchesQuery([r.entity, r.reason, r.proposed_body, r.category].join(' '), q),
+      );
+      const cands = STATE.candidates.filter((c) =>
+        matchesQuery([c.entity, c.statement, c.evidence_type, c.source_agent].join(' '), q),
+      );
+
+      const reviewHtml =
+        reviews.length === 0
+          ? `<div class="empty">当前没有待人工审阅的口径冲突或高敏提案。</div>`
+          : `<div class="card-list">${reviews
+              .map(
+                (r) => `
+              <div class="card" style="border-left: 4px solid var(--red);">
+                <div class="card-head">
+                  <div>
+                    <h3 class="card-title">
+                      <span>${esc(r.entity)}</span>
+                      <span class="badge red">${esc(r.action)}</span>
+                      <span class="badge blue">${esc(CATEGORY_LABELS[r.category] || r.category)}</span>
+                    </h3>
+                    <div class="card-meta">${esc(r.reason)}</div>
+                  </div>
+                  <div style="display:flex;gap:6px;">
+                    <button class="sm success" ${actionData('approve-review', { id: r.id })}>✅ 审批合入</button>
+                    <button class="sm danger" ${actionData('reject-review', { id: r.id })}>❌ 驳回</button>
+                  </div>
+                </div>
+                <div class="pre-body">${esc(r.proposed_body)}</div>
+              </div>
+            `,
+              )
+              .join('')}</div>`;
+
+      const candHtml =
+        cands.length === 0
+          ? `<div class="empty">候选事实池为空（所有历史候选已沉淀清理）。</div>`
+          : `<div class="card-list">${cands
+              .map((c) => {
+                const tier = Number(c.evidence_tier || 3);
+                const tierBadge =
+                  tier === 1
+                    ? '<span class="badge green">高可信（代码/本人确认）</span>'
+                    : tier === 2
+                    ? '<span class="badge blue">中可信（跑过验证）</span>'
+                    : '<span class="badge gray">纯猜测（沉淀时自动拦截）</span>';
+                const evLabel = EVIDENCE_LABELS[c.evidence_type] || c.evidence_type;
+                const refShort = shortRef(c.evidence_ref, c.source_repo);
+                return `
+                  <div class="card">
+                    <div class="card-head">
+                      <div>
+                        <h3 class="card-title">
+                          <span>${esc(c.entity)}</span>
+                          ${renderDomainSelect({ item_type: 'candidate', id: c.id }, c.domain)}
+                          ${tierBadge}
+                          <span class="badge purple">${esc(CATEGORY_LABELS[c.category] || c.category)}</span>
+                        </h3>
+                        <div class="card-meta">
+                          来源: <strong>${esc(c.source_agent)}</strong> · 依据: ${esc(evLabel)}${refShort ? `（<span class="mono">${esc(refShort)}</span>）` : ''} · 时间: ${esc(fmtTime(c.created_at))}
+                        </div>
+                      </div>
+                    </div>
+                    <div class="pre-body">${esc(cleanDisplayText(c.statement))}</div>
+                  </div>
+                `;
+              })
+              .join('')}</div>`;
+
+      root.innerHTML = `
+        <div class="section-title"><span>🚨 待人工审阅提案（${reviews.length}）</span></div>
+        ${reviewHtml}
+        <div class="section-title" style="margin-top:24px;flex-wrap:wrap;gap:8px;">
+          <span>📥 短期候选事实缓冲池（${cands.length}）</span>
+          <button class="sm purple" onclick="runConsolidate()">⚡ 沉淀这些候选</button>
+        </div>
+        ${candHtml}
+      `;
+    }
+
+    function renderLessons(root, q) {
+      const domainBar = renderDomainFilterBar(STATE.lessons || []);
+      const list = STATE.lessons.filter((l) => {
+        if (DOMAIN_FILTER !== 'all' && (l.domain || 'work') !== DOMAIN_FILTER) return false;
+        return matchesQuery([l.title, ...(l.tags || []), l.body, l.source_repo].join(' '), q);
+      });
+      if (list.length === 0) {
+        root.innerHTML =
+          domainBar +
+          `<div class="empty">当前分类下暂无长期经验案例。<br/>当包含「搞定了 + 排除了坑」的进展结项并执行冷沉淀后，会自动蒸馏生成避坑案例。</div>`;
+        return;
+      }
+
+      root.innerHTML =
+        domainBar +
+        `<div class="card-list">${list
+          .map(
+            (l) => `
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3 class="card-title">
+                  <span>${esc(cleanDisplayText(l.title))}</span>
+                  ${renderDomainSelect({ item_type: 'lesson', id: l.id }, l.domain)}
+                </h3>
+                <div class="card-meta">项目: <strong>${esc(friendlyProjectName(l.source_repo, ''))}</strong> · 沉淀时间: ${esc(fmtTime(l.created_at))}</div>
+              </div>
+            </div>
+            ${(l.tags || []).length ? `<div class="chips">${l.tags.map((tg) => `<span class="chip mono">${esc(shortRef(tg, l.source_repo))}</span>`).join('')}</div>` : ''}
+            <div class="pre-body">${esc(cleanDisplayText(l.body))}</div>
+          </div>
+        `,
+          )
+          .join('')}</div>`;
+    }
+
+    async function loadTimeline(optsPatch = {}) {
+      TIMELINE_OPTS = { ...TIMELINE_OPTS, ...optsPatch };
+      const params = new URLSearchParams();
+      if (TIMELINE_OPTS.from) params.set('from', TIMELINE_OPTS.from);
+      if (TIMELINE_OPTS.to) params.set('to', TIMELINE_OPTS.to);
+      if (!TIMELINE_OPTS.from) params.set('days', String(TIMELINE_OPTS.days || 60));
+      if (TIMELINE_OPTS.domain && TIMELINE_OPTS.domain !== 'all') params.set('domain', TIMELINE_OPTS.domain);
+      if (TIMELINE_OPTS.includeTemp) params.set('include_temp', '1');
+      try {
+        TIMELINE_DATA = await api(`/v1/timeline?${params.toString()}`);
+        if (CURRENT_TAB === 'timeline') renderCurrentTab();
+      } catch (err) {
+        showToast('加载回顾时间轴失败: ' + err.message);
+      }
+    }
+
+    async function copyRecapMarkdown(withPrompt) {
+      if (!TIMELINE_DATA) return;
+      const prefix = withPrompt
+        ? '请根据以下最近一段时间的工作记忆素材，帮我整理一份结构清晰、说人话的双月/阶段工作总结（按核心项目产出、关键问题攻克、沉淀成果分模块输出）：\n\n'
+        : '';
+      try {
+        await navigator.clipboard.writeText(prefix + TIMELINE_DATA.recap_markdown);
+        showToast(withPrompt ? '已复制「总结指令 + 工作素材包」，可直接粘贴给任意 Agent' : '已复制 Markdown 工作素材包');
+      } catch {
+        showToast('复制失败，请手动展开下方素材框复制');
+      }
+    }
+
+    function renderTimeline(root, q) {
+      if (!TIMELINE_DATA) {
+        root.innerHTML = `<div class="empty">正在聚合时间轴历史数据...</div>`;
+        loadTimeline();
+        return;
+      }
+
+      const d = TIMELINE_DATA;
+      const presetBtn = (days, label) => {
+        const active = !TIMELINE_OPTS.from && TIMELINE_OPTS.days === days;
+        return `<button class="sm ${active ? 'primary' : ''}" onclick="loadTimeline({ days: ${days}, from: '', to: '' })">${label}</button>`;
+      };
+
+      const projects = (d.projects || [])
+        .map((p) => ({
+          ...p,
+          items: p.items.filter((it) =>
+            matchesQuery(
+              [p.projectName, p.repoRoot, it.summary_1line, it.thread_id, it.last_agent, ...(it.confirmed || []), ...(it.ruled_out || [])].join(' '),
+              q,
+            ),
+          ),
+        }))
+        .filter((p) => p.items.length > 0);
+
+      const agentSummary = Object.entries(d.stats.agentCounts || {})
+        .map(([k, v]) => `${k} (${v})`)
+        .join(' · ');
+
+      const projectHtml =
+        projects.length === 0
+          ? `<div class="empty">当前筛选时间范围内暂无项目工作记录。</div>`
+          : `<div class="card-list">${projects
+              .map(
+                (p) => `
+              <div class="card">
+                <div class="card-head">
+                  <div>
+                    <h3 class="card-title">
+                      <span>📁 ${esc(friendlyProjectName(p.repoRoot, p.projectName))}</span>
+                      <span class="badge blue">${p.items.length} 项记录</span>
+                    </h3>
+                  </div>
+                </div>
+                ${p.items
+                  .map((it) => {
+                    const stBadge =
+                      it.source === 'archived'
+                        ? '<span class="badge purple">已归档历史</span>'
+                        : it.status === 'completed'
+                        ? '<span class="badge green">已结项</span>'
+                        : '<span class="badge amber">进行中</span>';
+                    return `
+                      <div style="border-top:1px solid var(--border);padding-top:10px;margin-top:10px;">
+                        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                          <span class="badge gray mono">${esc(it.date)}</span>
+                          <strong>${esc(cleanDisplayText(it.summary_1line || it.thread_id))}</strong>
+                          ${renderDomainSelect(
+                            { item_type: it.source === 'archived' ? 'archived_thread' : 'thread', thread_id: it.thread_id, file_path: it.filePath },
+                            it.domain,
+                          )}
+                          ${stBadge}
+                          <span class="badge blue">${esc(it.last_agent)}</span>
+                        </div>
+                        ${
+                          (it.confirmed || []).length
+                            ? `<ul style="margin:4px 0 6px;padding-left:18px;font-size:13px;">${it.confirmed
+                                .map((c) => `<li>✅ ${esc(cleanDisplayText(c))}</li>`)
+                                .join('')}</ul>`
+                            : ''
+                        }
+                        ${
+                          (it.ruled_out || []).length
+                            ? `<ul style="margin:0;padding-left:18px;font-size:13px;color:var(--text-secondary);">${it.ruled_out
+                                .map((r) => `<li>🚫 ${esc(cleanDisplayText(r))}</li>`)
+                                .join('')}</ul>`
+                            : ''
+                        }
+                        ${renderSpecBlock(it.spec_sections, false)}
+                      </div>
+                    `;
+                  })
+                  .join('')}
+              </div>
+            `,
+              )
+              .join('')}</div>`;
+
+      const tlDomainBtn = (dom, label) => {
+        const active = (TIMELINE_OPTS.domain || 'all') === dom;
+        return `<button class="sm ${active ? 'primary' : ''}" onclick="loadTimeline({ domain: '${dom}' })">${label}</button>`;
+      };
+
+      root.innerHTML = `
+        <div class="card" style="margin-bottom:14px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              ${tlDomainBtn('all', '全部类别')}
+              ${tlDomainBtn('work', '💼 只看工作')}
+              ${tlDomainBtn('learning', '📚 只看学习')}
+              ${tlDomainBtn('exploration', '🧪 只看探索尝试')}
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <button class="sm" onclick="copyRecapMarkdown(false)">📋 复制 Markdown 素材</button>
+              <button class="sm primary" onclick="copyRecapMarkdown(true)">✨ 复制「双月总结」提示+素材</button>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              ${presetBtn(7, '近 7 天（周报）')}
+              ${presetBtn(30, '近 30 天（月报）')}
+              ${presetBtn(60, '近 60 天（双月）')}
+              ${presetBtn(90, '近 90 天（季度）')}
+              <span style="color:var(--text-muted);margin:0 4px;">|</span>
+              <input type="date" id="tlFrom" value="${esc(TIMELINE_OPTS.from || d.range.startDate)}" style="padding:4px 8px;border:1px solid var(--border-strong);border-radius:6px;font:inherit;font-size:12px;" />
+              <span style="font-size:12px;color:var(--text-muted);">至</span>
+              <input type="date" id="tlTo" value="${esc(TIMELINE_OPTS.to || d.range.endDate)}" style="padding:4px 8px;border:1px solid var(--border-strong);border-radius:6px;font:inherit;font-size:12px;" />
+              <button class="sm" onclick="loadTimeline({ from: document.getElementById('tlFrom').value, to: document.getElementById('tlTo').value })">查询区间</button>
+            </div>
+            <label style="font-size:12px;color:var(--text-secondary);display:flex;align-items:center;gap:5px;cursor:pointer;">
+              <input type="checkbox" ${TIMELINE_OPTS.includeTemp ? 'checked' : ''} onchange="loadTimeline({ includeTemp: this.checked })" />
+              包含临时自测记录
+            </label>
+          </div>
+          <div style="font-size:13px;color:var(--text-secondary);display:flex;gap:14px;flex-wrap:wrap;">
+            <span>统计区间：<strong>${esc(d.range.label)}</strong></span>
+            <span>项目：<strong>${d.stats.projectCount}</strong> 个</span>
+            <span>任务记录：<strong>${d.stats.workItemCount}</strong> 条（进行中 ${d.stats.activeCount} · 已结项 ${d.stats.completedCount} · 历史归档 ${d.stats.archivedCount}）</span>
+            <span>沉淀事实：<strong>${d.stats.factCount}</strong> 条</span>
+            <span>沉淀经验：<strong>${d.stats.lessonCount}</strong> 条</span>
+            ${agentSummary ? `<span>参与 Agent：${esc(agentSummary)}</span>` : ''}
+          </div>
+        </div>
+
+        ${projectHtml}
+
+        <details class="card" style="margin-top:14px;">
+          <summary style="cursor:pointer;font-weight:700;font-size:13px;color:var(--text-secondary);">📄 展开查看原始 Markdown 双月总结素材包</summary>
+          <div class="pre-body mono" style="margin-top:10px;">${esc(d.recap_markdown)}</div>
+        </details>
+      `;
+    }
+
+    function renderSimulator(root) {
+      const seen = new Map();
+      for (const t of STATE.threads || []) {
+        if (t.repo_root && !seen.has(t.repo_root)) {
+          seen.set(t.repo_root, friendlyProjectName(t.repo_root, t.repoKey));
+        }
+      }
+      const repoOptions = [...seen.entries()]
+        .map(([val, label]) => `<option value="${esc(val)}">${esc(label)}</option>`)
+        .join('');
+      root.innerHTML = `
+        <div class="sim-grid">
+          <div class="card">
+            <h3 class="card-title" style="margin-bottom:12px;">🧪 防幻觉精准注入测试台</h3>
+            <div class="form-group">
+              <label>模拟用户提问</label>
+              <textarea id="simQuery" rows="4" placeholder="试试输入：&#10;1. 相关提问：帮我查一下 agent-memory 服务监听在哪个端口&#10;2. 无关提问：帮我写一个校验邮箱格式的正则"></textarea>
+            </div>
+            <div class="form-group">
+              <label>模拟所在项目</label>
+              <select id="simRepo">
+                ${repoOptions || '<option value="">（当前无活跃项目）</option>'}
+              </select>
+            </div>
+            <div class="form-group">
+              <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+                <input type="checkbox" id="simIncludeIndex" checked />
+                同时模拟会话首轮（携带同分支极简目录 &lt;active_progress_index&gt;）
+              </label>
+            </div>
+            <button class="primary" onclick="runRouteSimulation()">运行路由测试</button>
+          </div>
+          <div class="card">
+            <h3 class="card-title" style="margin-bottom:10px;">📤 实际注入给 Agent 的上下文预览</h3>
+            <div id="simResult" style="color:var(--text-muted);font-size:13px;">在左侧输入提问并点击「运行路由测试」查看实时命中结果。</div>
+          </div>
+        </div>
+      `;
+    }
+
+    async function runRouteSimulation() {
+      const userInput = document.getElementById('simQuery').value.trim();
+      const repoRoot = document.getElementById('simRepo').value.trim();
+      const includeProgressIndex = document.getElementById('simIncludeIndex').checked;
+      const box = document.getElementById('simResult');
+      try {
+        const res = await api('/v1/route-context', {
+          method: 'POST',
+          body: JSON.stringify({
+            repo_root: repoRoot,
+            user_input: userInput,
+            include_progress_index: includeProgressIndex,
+            dedup_prompt: false,
+          }),
+        });
+        const badge = res.hasContext
+          ? `<span class="badge green">✅ 触发精准注入（命中事实 ${res.matchedFacts.length} 条）</span>`
+          : `<span class="badge gray">🛡️ 零污染跳过（未命中任何相关记忆，注入 0 字符）</span>`;
+        const hits = (res.matchedFacts || [])
+          .map((m) => `<span class="chip mono">${esc(m.entity)} (score=${m.score}, exact=${m.exactMatch})</span>`)
+          .join('');
+        box.innerHTML = `
+          <div style="margin-bottom:8px;">${badge}</div>
+          ${hits ? `<div class="chips">${hits}</div>` : ''}
+          <div class="pre-body mono">${res.xmlContext ? esc(res.xmlContext) : '（空字符串：无任何注入）'}</div>
+        `;
+      } catch (err) {
+        box.innerHTML = `<span class="badge red">错误: ${esc(err.message)}</span>`;
+      }
+    }
+
+    function renderAudit(root, q) {
+      const commits = STATE.recentCommits.filter((c) => matchesQuery(`${c.hash} ${c.date} ${c.message}`, q));
+      if (commits.length === 0) {
+        root.innerHTML = `<div class="empty">本地记忆库尚无版本变更记录（新增或沉淀长期事实时会自动留痕）。</div>`;
+        return;
+      }
+      root.innerHTML = `<div class="card">
+        <h3 class="card-title" style="margin-bottom:10px;">📜 真源仓库 Git 审计日志（支持随时回滚）</h3>
+        ${commits
+          .map(
+            (c) => `
+          <div class="commit-row">
+            <span class="badge gray mono">${esc(c.hash)}</span>
+            <span class="mono" style="color:var(--text-muted);">${esc(c.date)}</span>
+            <span>${esc(c.message)}</span>
+          </div>
+        `,
+          )
+          .join('')}
+      </div>`;
+    }
+
+    function setFactCat(cat) {
+      FACT_CATEGORY_FILTER = cat;
+      renderCurrentTab();
+    }
+
+    function toggleInactiveFacts(checked) {
+      SHOW_INACTIVE_FACTS = checked;
+      renderCurrentTab();
+    }
+
+    function openFactModal() {
+      document.getElementById('factModalTitle').textContent = '新增长期权威事实';
+      document.getElementById('fId').value = '';
+      document.getElementById('fSupersedeId').value = '';
+      document.getElementById('fEntity').value = '';
+      document.getElementById('fDomain').value = 'work';
+      document.getElementById('fCategory').value = 'metric_definition';
+      document.getElementById('fAliases').value = '';
+      document.getElementById('fTables').value = '';
+      document.getElementById('fBody').value = '## 事实与口径定义\n- ';
+      document.getElementById('factModal').classList.add('open');
+    }
+
+    function editFact(factId, asNewVersion) {
+      const f = STATE.facts.find((x) => x.id === factId);
+      if (!f) return;
+      document.getElementById('factModalTitle').textContent = asNewVersion
+        ? `发布 ${f.entity} 新版本（将覆盖旧版 v${f.version}）`
+        : `编辑权威事实：${f.entity}`;
+      document.getElementById('fId').value = asNewVersion ? '' : f.id;
+      document.getElementById('fSupersedeId').value = asNewVersion ? f.id : '';
+      document.getElementById('fEntity').value = f.entity;
+      document.getElementById('fDomain').value = f.domain || 'work';
+      document.getElementById('fCategory').value = f.category;
+      document.getElementById('fAliases').value = (f.aliases || []).join(', ');
+      document.getElementById('fTables').value = (f.related_tables || []).join(', ');
+      document.getElementById('fBody').value = f.body;
+      document.getElementById('factModal').classList.add('open');
+    }
+
+    function closeFactModal() {
+      document.getElementById('factModal').classList.remove('open');
+    }
+
+    async function submitFact() {
+      const entity = document.getElementById('fEntity').value.trim();
+      const body = document.getElementById('fBody').value.trim();
+      if (!entity || !body) {
+        showToast('请填写实体名和正文内容');
+        return;
+      }
+      const splitCsv = (v) => v.split(/[,，]/).map((s) => s.trim()).filter(Boolean);
+      try {
+        await api('/v1/facts', {
+          method: 'POST',
+          body: JSON.stringify({
+            id: document.getElementById('fId').value || undefined,
+            supersede_fact_id: document.getElementById('fSupersedeId').value || undefined,
+            entity,
+            domain: document.getElementById('fDomain').value,
+            category: document.getElementById('fCategory').value,
+            aliases: splitCsv(document.getElementById('fAliases').value),
+            related_tables: splitCsv(document.getElementById('fTables').value),
+            body,
+          }),
+        });
+        closeFactModal();
+        showToast(`已保存权威事实「${entity}」并重建索引`);
+        await loadData();
+        switchTab('facts');
+      } catch (err) {
+        showToast('保存失败: ' + err.message);
+      }
+    }
+
+    async function runConsolidate() {
+      const btn = document.getElementById('btnConsolidate');
+      btn.disabled = true;
+      try {
+        const r = await api('/v1/consolidate', { method: 'POST', body: '{}' });
+        showToast(
+          `冷沉淀完成：自动晋升 ${r.facts.autoPromoted.length} 条 · 送人工审阅 ${r.facts.sentToReview.length} 条 · 拦截猜测 ${r.facts.rejectedTier3.length} 条 · 蒸馏经验 ${r.threads.distilledLessons.length} 条`,
+        );
+        await loadData();
+      } catch (err) {
+        showToast('沉淀失败: ' + err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function runReindex() {
+      try {
+        const r = await api('/v1/reindex', { method: 'POST', body: '{}' });
+        showToast(`索引已重建（共 ${r.result.totalIndexed} 条文档）`);
+        await loadData();
+      } catch (err) {
+        showToast('重建失败: ' + err.message);
+      }
+    }
+
+    async function approveReview(reviewId) {
+      try {
+        await api('/v1/reviews/approve', { method: 'POST', body: JSON.stringify({ review_id: reviewId }) });
+        showToast('已审批通过并合入长期权威事实库');
+        await loadData();
+      } catch (err) {
+        showToast('审批失败: ' + err.message);
+      }
+    }
+
+    async function rejectReview(reviewId) {
+      try {
+        await api('/v1/reviews/reject', { method: 'POST', body: JSON.stringify({ review_id: reviewId }) });
+        showToast('已驳回该提案');
+        await loadData();
+      } catch (err) {
+        showToast('操作失败: ' + err.message);
+      }
+    }
+
+    async function markThreadDone(repoRoot, branch, threadId) {
+      try {
+        await api('/v1/threads/done', {
+          method: 'POST',
+          body: JSON.stringify({ repo_root: repoRoot, git_branch: branch, thread_id: threadId }),
+        });
+        showToast(`主题「${threadId}」已标记结项，下次冷沉淀将自动蒸馏归档`);
+        await loadData();
+      } catch (err) {
+        showToast('操作失败: ' + err.message);
+      }
+    }
+
+    loadData();
+  </script>
+</body>
+</html>

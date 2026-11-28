@@ -1,0 +1,9 @@
+# 将以下配置追加到 ~/.codex/config.toml 中
+# 方式 1（推荐）：连接本地双协议常驻服务（Streamable HTTP）
+[mcp_servers.agent-memory]
+url = "http://127.0.0.1:8765/mcp"
+
+# 方式 2（无需后台常驻服务）：Stdio 方式按需拉起
+# [mcp_servers.agent-memory]
+# command = "node"
+# args = ["--no-warnings", "~/.local/share/multi-agent-memory/src/cli/mem.mjs", "stdio"]

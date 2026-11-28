@@ -1,0 +1,25 @@
+{
+  "name": "multi-agent-memory",
+  "version": "1.0.0",
+  "description": "Local-first hierarchical multi-agent memory system (Host-Model-Native, dual MCP + HTTP server, SQLite entity + FTS5 index).",
+  "type": "module",
+  "bin": {
+    "mem": "./src/cli/mem.mjs"
+  },
+  "scripts": {
+    "init": "node --no-warnings src/cli/mem.mjs init",
+    "serve": "node --no-warnings src/cli/mem.mjs serve",
+    "stdio": "node --no-warnings src/cli/mem.mjs stdio",
+    "status": "node --no-warnings src/cli/mem.mjs status",
+    "consolidate": "node --no-warnings src/cli/mem.mjs consolidate",
+    "reindex": "node --no-warnings src/cli/mem.mjs reindex",
+    "build:mac": "bash scripts/build-mac-installer.sh",
+    "test": "node --no-warnings --test tests/*.test.mjs",
+    "audit:release": "python3 scripts/audit-release.py --tree",
+    "audit:staged": "python3 scripts/audit-release.py --staged",
+    "audit:history": "python3 scripts/audit-release.py --history"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}

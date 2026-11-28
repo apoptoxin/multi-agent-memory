@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+NODE_BIN="${AGENT_MEMORY_NODE:-$(command -v node)}"
+exec "${NODE_BIN}" --no-warnings "${PROJECT_ROOT}/src/cli/mem.mjs" "$@"
