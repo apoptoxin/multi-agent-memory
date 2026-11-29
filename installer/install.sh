@@ -140,7 +140,7 @@ NODE_BIN="${NODE_BIN}"
 PROJECT_ROOT="${INSTALL_DIR}"
 MEM_CMD=("\${NODE_BIN}" --no-warnings "\${PROJECT_ROOT}/src/cli/mem.mjs")
 
-# 1. 跑确定性冷沉淀（过滤 Tier 3 猜测、自动晋升安全事实、冲突进 pending_review、蒸馏经验并归档过期线程）
+# 1. 跑确定性冷沉淀（过滤 Tier 3 猜测、自动晋升安全事实、冲突进 pending_review、蒸馏经验并归档明确已结项的线程）
 "\${MEM_CMD[@]}" consolidate
 
 # 2. 若需进一步用 Codex 模型对 pending_review 生成语义对比建议，可取消下方注释：

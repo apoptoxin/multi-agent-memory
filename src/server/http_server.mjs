@@ -10,6 +10,7 @@ import {
   resolveRepoContext,
 } from '../utils/git.mjs';
 import { handleMcpMessage } from './mcp_protocol.mjs';
+import { executeMcpTool } from './tools.mjs';
 
 const WEB_INDEX_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/index.html');
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
@@ -392,6 +393,12 @@ export function createDualProtocolServer(runtime) {
       }
 
       // -------------------- LOCAL REST API (/v1/*) --------------------
+      if (req.method === 'POST' && (pathname === '/v1/search-threads' || pathname === '/v1/read-thread')) {
+        const body = await readJsonBody(req);
+        const tool = pathname === '/v1/search-threads' ? 'search_threads' : 'read_thread';
+        return sendJson(res, 200, executeMcpTool(runtime, tool, body));
+      }
+
       if (req.method === 'POST' && pathname === '/v1/session-start') {
         const body = await readJsonBody(req);
         const result = runtime.router.buildSessionStartContext({

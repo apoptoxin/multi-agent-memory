@@ -33,11 +33,13 @@ release-files.txt
 scripts/audit-release.py
 scripts/build-mac-installer.sh
 scripts/stage-release.mjs
+scripts/upgrade-runtime.mjs
 src/cli/mem.mjs
 src/config.mjs
 src/core/consolidation.mjs
 src/core/router.mjs
 src/core/short_term.mjs
+src/core/thread_search.mjs
 src/core/timeline.mjs
 src/index/indexer.mjs
 src/runtime.mjs
@@ -59,4 +61,9 @@ tests/integration.test.mjs
 tests/publication-audit.test.mjs
 tests/release-packaging.test.mjs
 tests/runtime-privacy.test.mjs
+tests/runtime-upgrade.test.mjs
 tests/storage-security.test.mjs
+tests/thread-api.test.mjs
+tests/thread-clients.test.mjs
+tests/thread-lifecycle.test.mjs
+tests/thread-search.test.mjs

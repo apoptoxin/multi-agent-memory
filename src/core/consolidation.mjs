@@ -7,7 +7,7 @@ import { normalizeEntityKey } from '../utils/text.mjs';
  * 1. Deterministic mode (`runConsolidation`): enforces Evidence Tier gate (blocks Tier 3),
  *    detects exact-entity conflicts, auto-promotes safe Tier 1/2 facts, sends conflicts &
  *    sensitive metric updates to `staging/pending_review/`, distills valuable threads into
- *    `lessons/`, and archives expired/completed threads.
+ *    `lessons/`, and archives explicitly completed threads.
  * 2. Host-Agent-Assisted mode (`prepareHostPrompt`): outputs a compact, pre-filtered prompt
  *    package for `codex exec` or `/memory-consolidate` Skill to perform deep semantic merging.
  */
@@ -179,17 +179,31 @@ export class ConsolidationEngine {
 
     // -------------------- PIPELINE B: SHORT-TERM THREADS -> LESSONS + ARCHIVE --------------------
     const allThreads = this.store.listAllWorkspaceThreads();
-    const ttlMs = this.store.config.threadTtlHours * 3600 * 1000;
-    const now = Date.now();
 
-    for (const thread of allThreads) {
-      const updatedMs = thread.updated_at ? Date.parse(thread.updated_at) : 0;
-      const isExpired = updatedMs > 0 && now - updatedMs > ttlMs;
+    for (const snapshot of allThreads) {
+      let thread = snapshot;
       const isCompleted = thread.status === 'completed';
 
-      if (!(isExpired || (archiveAllCompleted && isCompleted))) {
+      if (!(archiveAllCompleted && isCompleted)) {
         report.threads.keptActive += 1;
         continue;
+      }
+
+      if (!dryRun) {
+        const archivedPath = this.store.archiveThread(thread.repoKey, thread.branchSlug, thread.thread_id, {
+          requireCompleted: true,
+          expectedUpdatedAt: thread.updated_at,
+          expectedBranch: thread.git_branch,
+          expectedSnapshotHash: thread.snapshot_hash,
+        });
+        if (!archivedPath) {
+          report.threads.keptActive += 1;
+          continue;
+        }
+        report.threads.archived.push({ threadId: thread.thread_id, archivedPath });
+        // Distill the exact frozen version that was archived, never an unlocked
+        // workspace snapshot. A later resume cannot leak stale conclusions here.
+        thread = this.store.readArchivedThreadSnapshot(archivedPath);
       }
 
       // Only distill into long-term Lessons if there were genuine troubleshooting insights (ruled_out + confirmed).
@@ -242,12 +256,7 @@ export class ConsolidationEngine {
         }
       }
 
-      if (!dryRun) {
-        const archivedPath = this.store.archiveThread(thread.repoKey, thread.branchSlug, thread.thread_id);
-        report.threads.archived.push({ threadId: thread.thread_id, archivedPath });
-      } else {
-        report.threads.archived.push({ threadId: thread.thread_id });
-      }
+      if (dryRun) report.threads.archived.push({ threadId: thread.thread_id });
     }
 
     if (!dryRun) {
@@ -313,7 +322,7 @@ export class ConsolidationEngine {
     const pendingReviews = this.store.listPendingReviews();
     const threads = this.store
       .listAllWorkspaceThreads()
-      .filter((t) => t.status === 'completed' || t.status === 'stale');
+      .filter((t) => t.status === 'completed');
 
     return [
       '# 冷热记忆沉淀任务包（供宿主 Agent 模型执行）',
@@ -321,7 +330,7 @@ export class ConsolidationEngine {
       '> 语言要求：所有沉淀生成的长期事实定义、口径说明、冲突分析与排障经验案例，必须使用**简体中文**组织（仅表名、字段名、文件路径、代码符号与原始报错片段保留英文原文）。',
       '',
       `待核验 Tier 1/2 候选事实数：${candidates.length}`,
-      `待整理已结项/过期线程数：${threads.length}`,
+      `待整理已明确结项线程数：${threads.length}`,
       `待人工审阅队列数：${pendingReviews.length}`,
       '',
       '## 候选事实清单',

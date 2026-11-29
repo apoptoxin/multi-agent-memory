@@ -371,12 +371,17 @@ export class MemoryStore {
   }
 
   readThread(repoInput, explicitBranch, threadId) {
-    const { threadsDir } = this.getBranchDir(repoInput, explicitBranch);
+    const { ctx, threadsDir } = this.getBranchDir(repoInput, explicitBranch);
     const filePath = this._safePath(path.join(threadsDir, `${slugify(threadId)}.md`), this.paths.workspacesDir, { markdown: true });
     if (!fs.existsSync(filePath)) return null;
+    const thread = this._readThreadFile(filePath, threadId, 'workspace');
+    return thread.git_branch === ctx.branch ? thread : null;
+  }
+
+  _readThreadFile(filePath, fallbackId, source) {
     const raw = fs.readFileSync(filePath, 'utf8');
     const { data, body } = parseFrontmatter(raw);
-    const tid = data.thread_id || slugify(threadId);
+    const tid = data.thread_id || slugify(fallbackId);
     const spec_sections = normalizeSpecSections(data.spec_sections);
     const domain = inferDomain({
       explicit: data.domain,
@@ -386,6 +391,8 @@ export class MemoryStore {
       text: `${Object.values(spec_sections).join('\n')}\n${body}`,
     });
     return {
+      source,
+      snapshot_hash: crypto.createHash('sha256').update(raw).digest('hex'),
       thread_id: tid,
       repo_root: data.repo_root || null,
       git_branch: data.git_branch || null,
@@ -404,6 +411,37 @@ export class MemoryStore {
       body: body.trim(),
       filePath,
     };
+  }
+
+  readThreadIncludingArchived(repoInput, explicitBranch, threadId) {
+    const { ctx } = this.getBranchDir(repoInput, explicitBranch);
+    const tid = slugify(threadId);
+    const workspace = this.readThread(ctx, ctx.branch, tid);
+    if (workspace) return { ...workspace, repoKey: ctx.repoKey, branchSlug: ctx.branchSlug };
+
+    const archiveDir = this._safePath(path.join(this.paths.archiveDir, ctx.repoKey, ctx.branchSlug), this.paths.archiveDir);
+    if (!fs.existsSync(archiveDir)) return null;
+    const matches = [];
+    for (const entry of fs.readdirSync(archiveDir, { withFileTypes: true })) {
+      if (!entry.name.endsWith('.md')) continue;
+      const filePath = this._safePath(path.join(archiveDir, entry.name), this.paths.archiveDir, { markdown: true });
+      const raw = fs.readFileSync(filePath, 'utf8');
+      const { data } = parseFrontmatter(raw);
+      // Identity comes from the saved thread metadata, never a filename suffix.
+      if (!data.thread_id || slugify(data.thread_id) !== tid || data.git_branch !== ctx.branch) continue;
+      const thread = this._readThreadFile(filePath, tid, 'archived');
+      const stat = fs.statSync(filePath);
+      matches.push({ ...thread, repoKey: ctx.repoKey, branchSlug: ctx.branchSlug, archive_mtime_ms: stat.mtimeMs });
+    }
+    matches.sort((a, b) =>
+      (Date.parse(b.updated_at || b.created_at) || 0) - (Date.parse(a.updated_at || a.created_at) || 0) ||
+      b.archive_mtime_ms - a.archive_mtime_ms || b.filePath.localeCompare(a.filePath));
+    return matches[0] || null;
+  }
+
+  readArchivedThreadSnapshot(filePath) {
+    const resolved = this._safePath(filePath, this.paths.archiveDir, { markdown: true });
+    return this._readThreadFile(resolved, path.basename(resolved, '.md'), 'archived');
   }
 
   listActiveThreads(repoInput, explicitBranch, { includeStale = false, includeCompleted = false } = {}) {
@@ -458,9 +496,10 @@ export class MemoryStore {
           results.push({
             repoKey: repoDir,
             branchSlug: branchDir,
+            snapshot_hash: crypto.createHash('sha256').update(raw).digest('hex'),
             thread_id: tid,
             repo_root: data.repo_root || null,
-            git_branch: data.git_branch || branchDir,
+            git_branch: data.git_branch || null,
             status: data.status || 'working',
             domain,
             domain_locked: Boolean(data.domain_locked),
@@ -484,99 +523,129 @@ export class MemoryStore {
 
   saveThread(repoInput, explicitBranch, threadData) {
     this.init({ initGit: false });
-    const { ctx, threadsDir } = this.getBranchDir(repoInput, explicitBranch);
-    const lockScope = `ws_${ctx.repoKey}_${ctx.branchSlug}`;
+    const { ctx } = this.getBranchDir(repoInput, explicitBranch);
+    return this.withLock(`ws_${ctx.repoKey}_${ctx.branchSlug}`, () => this._saveThreadUnlocked(ctx, threadData));
+  }
 
-    return this.withLock(lockScope, () => {
-      fs.mkdirSync(threadsDir, { recursive: true });
-      const tid = slugify(threadData.thread_id);
-      const filePath = this._safePath(path.join(threadsDir, `${tid}.md`), this.paths.workspacesDir, { markdown: true });
-      const nowIso = new Date().toISOString();
-      const spec_sections = normalizeSpecSections(threadData.spec_sections);
-
-      const domain = inferDomain({
-        explicit: threadData.domain,
-        repoRoot: ctx.repoRoot,
-        threadId: tid,
-        summary: threadData.summary_1line,
-        text: [
-          ...Object.values(spec_sections),
-          ...(threadData.confirmed || []),
-          ...(threadData.ruled_out || []),
-          ...(threadData.open_next || []),
-        ].join('\n'),
-      });
-      const meta = {
-        thread_id: tid,
-        repo_root: ctx.repoRoot,
-        git_branch: ctx.branch,
-        status: threadData.status || 'working',
-        domain,
-        domain_locked: Boolean(threadData.domain_locked),
-        summary_1line: (threadData.summary_1line || '').slice(0, 80),
-        touched_files: (threadData.touched_files || []).slice(0, 12),
-        last_agent: threadData.last_agent || 'unknown',
-        created_at: threadData.created_at || nowIso,
-        updated_at: nowIso,
-        confirmed: threadData.confirmed || [],
-        ruled_out: threadData.ruled_out || [],
-        open_next: threadData.open_next || [],
-        spec_sections,
-      };
-
-      const renderList = (items) =>
-        items.length ? items.map((x) => `- ${x}`).join('\n') : '- （暂无）';
-
-      const specEntries = Object.entries(spec_sections);
-      const specBlocks =
-        specEntries.length > 0
-          ? [
-              '## 当前最新完整说明书',
-              '',
-              ...specEntries.flatMap(([secTitle, secContent]) => [`### ${secTitle}`, secContent, '']),
-              '---',
-              '',
-              '## 里程碑与避坑快照',
-              '',
-            ]
-          : [];
-
-      const body = [
-        ...specBlocks,
-        '### 已证实有效',
-        renderList(meta.confirmed),
-        '',
-        '### 已证伪与弯路记录',
-        renderList(meta.ruled_out),
-        '',
-        '### 待验证假设与下一步',
-        renderList(meta.open_next),
-      ].join('\n');
-
-      atomicWriteFile(filePath, stringifyFrontmatter(meta, body));
-      this._rebuildBranchIndexUnlocked(ctx);
-      return { ...meta, body, filePath };
+  updateThread(repoInput, explicitBranch, threadId, updater) {
+    this.init({ initGit: false });
+    const { ctx } = this.getBranchDir(repoInput, explicitBranch);
+    const tid = slugify(threadId);
+    return this.withLock(`ws_${ctx.repoKey}_${ctx.branchSlug}`, () => {
+      const existing = this.readThreadIncludingArchived(ctx, ctx.branch, tid);
+      const next = updater(existing);
+      if (next && typeof next.then === 'function') throw new Error('Thread updater must be synchronous');
+      if (next === null || next === undefined) return null;
+      return this._saveThreadUnlocked(ctx, { ...next, thread_id: tid });
     });
   }
 
-  archiveThread(repoKey, branchSlug, threadId) {
+  _saveThreadUnlocked(ctx, threadData) {
+    const { threadsDir } = this.getBranchDir(ctx, ctx.branch);
+    fs.mkdirSync(threadsDir, { recursive: true, mode: 0o700 });
+    const tid = slugify(threadData.thread_id);
+    const filePath = this._safePath(path.join(threadsDir, `${tid}.md`), this.paths.workspacesDir, { markdown: true });
+    if (fs.existsSync(filePath)) {
+      const current = this._readThreadFile(filePath, tid, 'workspace');
+      if (current.git_branch !== ctx.branch) {
+        throw new Error('Branch storage collision: this thread ID belongs to a different branch; use a distinct thread ID or memory profile');
+      }
+    }
+    const nowIso = new Date().toISOString();
+    const spec_sections = normalizeSpecSections(threadData.spec_sections);
+
+    const domain = inferDomain({
+      explicit: threadData.domain,
+      repoRoot: ctx.repoRoot,
+      threadId: tid,
+      summary: threadData.summary_1line,
+      text: [
+        ...Object.values(spec_sections),
+        ...(threadData.confirmed || []),
+        ...(threadData.ruled_out || []),
+        ...(threadData.open_next || []),
+      ].join('\n'),
+    });
+    const meta = {
+      thread_id: tid,
+      repo_root: ctx.repoRoot,
+      git_branch: ctx.branch,
+      status: threadData.status || 'working',
+      domain,
+      domain_locked: Boolean(threadData.domain_locked),
+      summary_1line: (threadData.summary_1line || '').slice(0, 80),
+      touched_files: (threadData.touched_files || []).slice(0, 12),
+      last_agent: threadData.last_agent || 'unknown',
+      created_at: threadData.created_at || nowIso,
+      updated_at: nowIso,
+      confirmed: threadData.confirmed || [],
+      ruled_out: threadData.ruled_out || [],
+      open_next: threadData.open_next || [],
+      spec_sections,
+    };
+
+    const renderList = (items) =>
+      items.length ? items.map((x) => `- ${x}`).join('\n') : '- （暂无）';
+
+    const specEntries = Object.entries(spec_sections);
+    const specBlocks =
+      specEntries.length > 0
+        ? [
+            '## 当前最新完整说明书',
+            '',
+            ...specEntries.flatMap(([secTitle, secContent]) => [`### ${secTitle}`, secContent, '']),
+            '---',
+            '',
+            '## 里程碑与避坑快照',
+            '',
+          ]
+        : [];
+
+    const body = [
+      ...specBlocks,
+      '### 已证实有效',
+      renderList(meta.confirmed),
+      '',
+      '### 已证伪与弯路记录',
+      renderList(meta.ruled_out),
+      '',
+      '### 待验证假设与下一步',
+      renderList(meta.open_next),
+    ].join('\n');
+
+    atomicWriteFile(filePath, stringifyFrontmatter(meta, body));
+    this._rebuildBranchIndexUnlocked(ctx);
+    return { ...meta, body, filePath };
+  }
+
+  archiveThread(repoKey, branchSlug, threadId, { requireCompleted = false, expectedUpdatedAt, expectedBranch, expectedSnapshotHash } = {}) {
     this._safeSegment(repoKey);
     this._safeSegment(branchSlug);
-    const src = this._safePath(path.join(this.paths.workspacesDir, repoKey, branchSlug, 'threads', `${slugify(threadId)}.md`), this.paths.workspacesDir, { markdown: true });
-    if (!fs.existsSync(src)) return null;
-    const destDir = this._safePath(path.join(this.paths.archiveDir, repoKey, branchSlug), this.paths.archiveDir);
-    fs.mkdirSync(destDir, { recursive: true });
-    const now = new Date();
-    const datePart = now.toISOString().slice(0, 10);
-    const timePart = now.toISOString().slice(11, 19).replace(/:/g, '');
-    let dest = path.join(destDir, `${datePart}-${slugify(threadId)}.md`);
-    if (fs.existsSync(dest)) {
-      dest = path.join(destDir, `${datePart}-${timePart}-${slugify(threadId)}.md`);
-    }
-    this._safePath(dest, this.paths.archiveDir, { markdown: true });
-    fs.renameSync(src, dest);
-    this._rebuildBranchIndexByKey(repoKey, branchSlug);
-    return dest;
+    return this.withLock(`ws_${repoKey}_${branchSlug}`, () => {
+      const src = this._safePath(path.join(this.paths.workspacesDir, repoKey, branchSlug, 'threads', `${slugify(threadId)}.md`), this.paths.workspacesDir, { markdown: true });
+      if (!fs.existsSync(src)) return null;
+      const current = this._readThreadFile(src, threadId, 'workspace');
+      if (expectedBranch !== undefined && current.git_branch !== expectedBranch) return null;
+      if (requireCompleted && current.status !== 'completed') return null;
+      if (expectedUpdatedAt !== undefined && current.updated_at !== expectedUpdatedAt) return null;
+      if (expectedSnapshotHash !== undefined && current.snapshot_hash !== expectedSnapshotHash) return null;
+      const destDir = this._safePath(path.join(this.paths.archiveDir, repoKey, branchSlug), this.paths.archiveDir);
+      fs.mkdirSync(destDir, { recursive: true, mode: 0o700 });
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      let dest;
+      for (;;) {
+        dest = this._safePath(path.join(destDir, `${stamp}-${crypto.randomBytes(8).toString('hex')}-${slugify(threadId)}.md`), this.paths.archiveDir, { markdown: true });
+        try {
+          fs.copyFileSync(src, dest, fs.constants.COPYFILE_EXCL);
+          break;
+        } catch (error) {
+          if (error.code !== 'EEXIST') throw error;
+        }
+      }
+      fs.unlinkSync(src);
+      this._rebuildBranchIndexByKey(repoKey, branchSlug, current.git_branch);
+      return dest;
+    });
   }
 
   listArchivedThreads() {
@@ -605,11 +674,12 @@ export class MemoryStore {
           });
           results.push({
             source: 'archived',
+            archive_mtime_ms: stat.mtimeMs,
             repoKey: repoDir,
             branchSlug: branchDir,
             thread_id: tid,
             repo_root: data.repo_root || null,
-            git_branch: data.git_branch || branchDir,
+            git_branch: data.git_branch || null,
             status: 'archived',
             domain,
             domain_locked: Boolean(data.domain_locked),
@@ -654,6 +724,7 @@ export class MemoryStore {
       if (!file.endsWith('.md')) continue;
       const raw = fs.readFileSync(this._safePath(path.join(threadsDir, file), this.paths.workspacesDir, { markdown: true }), 'utf8');
       const { data } = parseFrontmatter(raw);
+      if (data.git_branch !== (displayBranch || 'default')) continue;
       if (data.status === 'completed' || data.status === 'stale') continue;
       const updatedMs = data.updated_at ? Date.parse(data.updated_at) : 0;
       if (updatedMs > 0 && now - updatedMs > ttlMs) continue;
@@ -851,7 +922,10 @@ export class MemoryStore {
       }
       const allowedDir = itemType === 'archived_thread' ? this.paths.archiveDir : this.paths.workspacesDir;
       const resolved = this._safePath(targetPath, allowedDir, { markdown: true });
-      return this.withLock('domain_update', () => {
+      const [repoKey, branchSlug] = path.relative(allowedDir, resolved).split(path.sep);
+      this._safeSegment(repoKey);
+      this._safeSegment(branchSlug);
+      return this.withLock(`ws_${repoKey}_${branchSlug}`, () => {
         const raw = fs.readFileSync(resolved, 'utf8');
         const { data, body } = parseFrontmatter(raw);
         data.domain = norm;

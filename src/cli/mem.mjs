@@ -5,6 +5,7 @@ import readline from 'node:readline/promises';
 import { createMemoryRuntime } from '../runtime.mjs';
 import { createDualProtocolServer } from '../server/http_server.mjs';
 import { startStdioServer } from '../server/stdio_server.mjs';
+import { executeMcpTool } from '../server/tools.mjs';
 import { getWorkspaceDiffFingerprint, resolveRepoContext } from '../utils/git.mjs';
 import { localHttpBaseUrl, normalizeLoopbackHost, validatePort } from '../config.mjs';
 
@@ -90,7 +91,7 @@ async function tryLocalHttp(config, endpoint, body) {
 
 function inspectCurrentTurnTranscript(transcriptPath, activeTurnId = '') {
   if (!transcriptPath || !fs.existsSync(transcriptPath)) {
-    return { hasSubstantiveTools: false, alreadyCommittedInTurn: false };
+    return { hasSubstantiveTools: false };
   }
   try {
     const stat = fs.statSync(transcriptPath);
@@ -124,14 +125,13 @@ function inspectCurrentTurnTranscript(transcriptPath, activeTurnId = '') {
     }
     const turnSlice = lines.slice(startIdx).join('\n');
 
-    const alreadyCommittedInTurn = /commit_turn_memory/i.test(turnSlice);
     const hasSubstantiveTools =
       /"(edit_file|write_file|run_command|multi_replace_file_content|replace_file_content|apply_patch|exec_command|Bash|Edit|Write|FileChangeItem|CommandExecutionItem|PatchApplyBegin|ExecCommandBegin|sql|query)"/i.test(
         turnSlice,
       );
-    return { hasSubstantiveTools, alreadyCommittedInTurn };
+    return { hasSubstantiveTools };
   } catch {
-    return { hasSubstantiveTools: false, alreadyCommittedInTurn: false };
+    return { hasSubstantiveTools: false };
   }
 }
 
@@ -155,6 +155,10 @@ Usage:
   mem fact add --entity <name> --category <cat> --statement <text> [--tables t1,t2] [--aliases a1,a2]
   mem fact list                    List active long-term facts
   mem lookup <query>               Test precision fact lookup from terminal
+  mem search-threads [query] [--repo <root>] [--branch <name>] [--limit 5]
+                                   Find active, dormant, and archived task candidates
+  mem read-thread <id> [--repo <root>] [--branch <name>]
+                                   Read a task and its full spec without changing it
   mem recap [--days 60] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--domain work|learning|exploration] [--repo <name>] [--include-temp] [--json]
                                    Export work timeline & bi-monthly summary recap bundle
 
@@ -339,6 +343,24 @@ Codex Hook Subcommands (read Codex hook JSON from stdin, output Codex wire JSON 
     return;
   }
 
+  if (cmd === 'search-threads' || cmd === 'read-thread') {
+    const rt = createMemoryRuntime(home, { autoInit: true });
+    try {
+      const result = executeMcpTool(rt, cmd.replaceAll('-', '_'), {
+        repo_root: typeof flags.repo === 'string' ? flags.repo : process.cwd(),
+        git_branch: typeof flags.branch === 'string' ? flags.branch : '',
+        query: positional.join(' '),
+        thread_id: cmd === 'read-thread' ? positional[0] : undefined,
+        limit: typeof flags.limit === 'string' ? Number(flags.limit) : 5,
+      });
+      console.log(JSON.stringify(result, null, 2));
+      if (result.found === false) process.exitCode = 1;
+    } finally {
+      rt.close();
+    }
+    return;
+  }
+
   if (cmd === 'lookup') {
     const query = positional.join(' ');
     const rt = createMemoryRuntime(home, { autoInit: true });
@@ -472,13 +494,9 @@ Codex Hook Subcommands (read Codex hook JSON from stdin, output Codex wire JSON 
     }
 
     const cwd = input.workspacePaths?.[0] || input.cwd || 'global';
-    const { hasSubstantiveTools: hasTools, alreadyCommittedInTurn } = inspectCurrentTurnTranscript(
+    const { hasSubstantiveTools: hasTools } = inspectCurrentTurnTranscript(
       input.transcriptPath,
     );
-    if (alreadyCommittedInTurn) {
-      process.stdout.write('{}\n');
-      return;
-    }
     const rt = createMemoryRuntime(home, { autoInit: true });
 
     let decision = await tryLocalHttp(rt.config, '/v1/stop-check', {
@@ -616,14 +634,10 @@ Codex Hook Subcommands (read Codex hook JSON from stdin, output Codex wire JSON 
 
     const cwd = input.cwd || 'global';
     const sessionId = input.session_id || '';
-    const { hasSubstantiveTools: hasTools, alreadyCommittedInTurn } = inspectCurrentTurnTranscript(
+    const { hasSubstantiveTools: hasTools } = inspectCurrentTurnTranscript(
       input.transcript_path,
       input.turn_id || '',
     );
-    if (alreadyCommittedInTurn) {
-      process.stdout.write('{}\n');
-      return;
-    }
 
     const rt = createMemoryRuntime(home, { autoInit: true });
     let decision = await tryLocalHttp(rt.config, '/v1/stop-check', {

@@ -103,14 +103,52 @@ export class AgentMemoryClient {
   }
 
   /**
-   * Commit turn memory (supports `domain`, `spec_sections`, `replace_spec`, `progress_delta`, `candidate_facts`).
+   * Return { query, count, threads } without choosing or changing a thread.
+   * null means the service was unavailable, not that no match exists.
+   * The host must read relevant candidates before deciding which ID to reuse.
+   */
+  async searchThreads({ query = '', repoRoot, gitBranch, conversationId = '', threadId, touchedFiles = [], limit = 5 } = {}) {
+    return this._post('/v1/search-threads', {
+      repo_root: repoRoot,
+      git_branch: gitBranch,
+      conversation_id: conversationId,
+      query,
+      thread_id: threadId,
+      touched_files: touchedFiles,
+      limit,
+    });
+  }
+
+  /** Read the complete thread in scope, without selecting or modifying it. */
+  async readThread({ threadId, repoRoot, gitBranch, conversationId = '' }) {
+    const res = await this._post('/v1/read-thread', {
+      repo_root: repoRoot,
+      git_branch: gitBranch,
+      conversation_id: conversationId,
+      thread_id: threadId,
+    });
+    return res?.thread ?? null;
+  }
+
+  /**
+   * Commit turn memory; new_thread (or newThread) defaults to false.
+   * Check result?.ok before treating a write as successful. Resolution errors
+   * and their candidates are returned unchanged for the host to review.
+   * This client never automatically retries with a different thread ID.
    */
   async commitTurn(payload) {
+    const { newThread, ...data } = payload || {};
+    if (data.new_thread !== undefined && newThread !== undefined && data.new_thread !== newThread) {
+      throw new TypeError('new_thread and newThread must agree');
+    }
+    const createNew = data.new_thread ?? newThread ?? false;
+    if (typeof createNew !== 'boolean') throw new TypeError('new_thread must be a boolean');
     return this._post('/v1/commit', {
       repo_root: payload?.repo_root || 'global',
       domain: payload?.domain || 'work',
       agent_name: this.agentName,
-      ...payload,
+      ...data,
+      new_thread: createNew,
     });
   }
 

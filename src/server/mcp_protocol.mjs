@@ -2,7 +2,7 @@ import { MCP_TOOLS, executeMcpTool } from './tools.mjs';
 
 const SERVER_INFO = {
   name: 'multi-agent-memory',
-  version: '1.0.0',
+  version: '1.1.0',
 };
 
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -97,7 +97,7 @@ export function handleMcpMessage(runtime, message) {
               text: JSON.stringify(output, null, 2),
             },
           ],
-          isError: false,
+          isError: output?.ok === false,
         },
       };
     }

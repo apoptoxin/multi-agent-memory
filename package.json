@@ -1,6 +1,6 @@
 {
   "name": "multi-agent-memory",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Local-first hierarchical multi-agent memory system (Host-Model-Native, dual MCP + HTTP server, SQLite entity + FTS5 index).",
   "type": "module",
   "bin": {

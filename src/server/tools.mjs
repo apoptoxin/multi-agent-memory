@@ -1,7 +1,18 @@
 /**
  * M7: Standard MCP Tool definitions & execution handlers shared across Stdio and Streamable HTTP.
  */
-import { slugify } from '../utils/text.mjs';
+import { searchThreads } from '../core/thread_search.mjs';
+
+function threadScope(runtime, args) {
+  let repoRoot = args.repo_root || '';
+  let branch = args.git_branch || '';
+  if (!repoRoot && args.conversation_id && runtime.sessionState) {
+    const session = runtime.sessionState.getSessionContext(args.conversation_id);
+    repoRoot = session?.repoRoot || '';
+    branch = branch || session?.gitBranch || '';
+  }
+  return { repoRoot: repoRoot || 'global', branch };
+}
 
 export const MCP_TOOLS = [
   {
@@ -24,6 +35,10 @@ export const MCP_TOOLS = [
         thread_id: {
           type: 'string',
           description: '任务主题标识（简短易懂的英文/拼音标识，如 gmv-reconcile；同主题持续复用同一 ID）',
+        },
+        new_thread: {
+          type: 'boolean',
+          description: '默认 false。新建前先 search_threads 并读取相关候选；仅在已确认是独立新事项时传 true 并使用不同 ID。thread_resolution_required 或 thread_id_exists 均表示尚未写入，不能当作成功。',
         },
         summary_1line: {
           type: 'string',
@@ -142,8 +157,24 @@ export const MCP_TOOLS = [
     },
   },
   {
+    name: 'search_threads',
+    description: '在当前仓库与分支中检索活跃、休眠和归档事项。续聊或创建新事项前先搜索；候选只表示可能相关，先 read_thread 核对，再复用原 ID 续写。不会自动合并或恢复记录。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: '事项主题或有辨识度的关键词；也可提供已知 thread_id 或 touched_files。没有主题线索时不猜测事项' },
+        thread_id: { type: 'string', description: '可选：已知事项 ID，精确查找优先' },
+        repo_root: { type: 'string', description: '项目根目录绝对路径（无活跃工作区传 "global"）' },
+        git_branch: { type: 'string', description: 'Git 分支名' },
+        conversation_id: { type: 'string', description: '可选：用于恢复当前会话的工作区' },
+        touched_files: { type: 'array', items: { type: 'string' }, description: '可选：与事项有关的文件，用于辅助检索' },
+        limit: { type: 'integer', minimum: 1, maximum: 20, description: '最多返回多少条候选，默认 5' },
+      },
+    },
+  },
+  {
     name: 'list_active_threads',
-    description: '列出当前仓库与分支下其他 Agent 的活跃短期进展目录（极简列表，用于渐进式披露）。',
+    description: '列出当前仓库与分支下近期活跃进展目录。48 小时只影响活跃展示；跨天续聊、休眠或归档事项请用 search_threads 查找。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -155,13 +186,14 @@ export const MCP_TOOLS = [
   },
   {
     name: 'read_thread',
-    description: '按需深读指定短期进展主题的完整内容（包含《当前最新完整说明书》全部章节、已证实里程碑、已证伪弯路、下一步计划）。',
+    description: '按当前仓库、分支和 ID 深读事项，含休眠和归档记录的完整说明书与进展。只读，不会恢复或改写记录；确认续聊后用原 ID 调用 commit_turn_memory。',
     inputSchema: {
       type: 'object',
       properties: {
         thread_id: { type: 'string', description: '主题 ID（从目录或 list_active_threads 获取）' },
         repo_root: { type: 'string', description: '项目根目录绝对路径（无活跃工作区传 "global"）' },
         git_branch: { type: 'string', description: 'Git 分支名' },
+        conversation_id: { type: 'string', description: '可选：用于恢复当前会话的工作区' },
       },
       required: ['thread_id'],
     },
@@ -231,6 +263,18 @@ export function executeMcpTool(runtime, name, args = {}) {
       };
     }
 
+    case 'search_threads': {
+      const scope = threadScope(runtime, args);
+      const threads = searchThreads(runtime.store, {
+        ...scope,
+        query: args.query || '',
+        threadId: args.thread_id || '',
+        touchedFiles: args.touched_files || [],
+        limit: args.limit ?? 5,
+      });
+      return { query: args.query || '', count: threads.length, threads };
+    }
+
     case 'list_active_threads': {
       let targetRepo = args.repo_root || '';
       let targetBranch = args.git_branch || '';
@@ -244,48 +288,10 @@ export function executeMcpTool(runtime, name, args = {}) {
       targetRepo = targetRepo || 'global';
       const threads = runtime.store.listActiveThreads(targetRepo, targetBranch);
       const indexMd = runtime.store.readBranchIndex(targetRepo, targetBranch);
-      const localFilePaths = new Set(threads.map((t) => t.filePath));
-      const ttlMs = runtime.config.threadTtlHours * 3600 * 1000;
-      const now = Date.now();
-      const otherWorkspaceThreads = runtime.store
-        .listAllWorkspaceThreads()
-        .filter((t) => {
-          if (localFilePaths.has(t.filePath)) return false;
-          if (t.status === 'completed' || t.status === 'stale') return false;
-          const updatedMs = t.updated_at ? Date.parse(t.updated_at) : 0;
-          if (updatedMs > 0 && now - updatedMs > ttlMs) return false;
-          return true;
-        })
-        .sort((a, b) => Date.parse(b.updated_at || 0) - Date.parse(a.updated_at || 0))
-        .slice(0, 10)
-        .map((t) => ({
-          thread_id: t.thread_id,
-          repo_root: t.repo_root,
-          git_branch: t.git_branch,
-          summary_1line: t.summary_1line,
-          last_agent: t.last_agent,
-          spec_section_keys: Object.keys(t.spec_sections || {}),
-          touched_files: t.touched_files,
-          updated_at: t.updated_at,
-        }));
-
-      let combinedIndex = indexMd || '';
-      if (otherWorkspaceThreads.length > 0) {
-        const extraLines = otherWorkspaceThreads.map(
-          (t) => `- [${t.thread_id}] (${t.last_agent}, workspace=${t.repo_root || 'global'}): ${t.summary_1line}`,
-        );
-        combinedIndex = [
-          combinedIndex.trim(),
-          '### 其他工作区 / 全局默认空间最近活跃进展',
-          ...extraLines,
-        ]
-          .filter(Boolean)
-          .join('\n');
-      }
 
       return {
         count: threads.length,
-        index_markdown: combinedIndex,
+        index_markdown: indexMd,
         threads: threads.map((t) => ({
           thread_id: t.thread_id,
           summary_1line: t.summary_1line,
@@ -294,28 +300,19 @@ export function executeMcpTool(runtime, name, args = {}) {
           touched_files: t.touched_files,
           updated_at: t.updated_at,
         })),
-        other_workspace_threads: otherWorkspaceThreads,
+        other_workspace_threads: [],
       };
     }
 
     case 'read_thread': {
-      let thread = runtime.store.readThread(
-        args.repo_root || 'global',
-        args.git_branch,
+      const scope = threadScope(runtime, args);
+      const thread = runtime.store.readThreadIncludingArchived(
+        scope.repoRoot,
+        scope.branch,
         args.thread_id,
       );
-      if (!thread && args.thread_id) {
-        const targetSlug = slugify(args.thread_id);
-        const candidates = runtime.store
-          .listAllWorkspaceThreads()
-          .filter((t) => t.thread_id === args.thread_id || slugify(t.thread_id) === targetSlug)
-          .sort((a, b) => Date.parse(b.updated_at || 0) - Date.parse(a.updated_at || 0));
-        if (candidates.length > 0) {
-          thread = candidates[0];
-        }
-      }
       if (!thread) {
-        return { found: false, error: `Thread not found: ${args.thread_id}` };
+        return { found: false, thread: null, error: `Thread not found in this workspace and branch: ${args.thread_id}` };
       }
       return { found: true, thread };
     }

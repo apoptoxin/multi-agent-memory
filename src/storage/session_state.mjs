@@ -184,7 +184,7 @@ export class SessionStateStore {
     // Was memory committed since this turn began (by conversationId or same repo+branch)?
     // Only fall back to global branch_commits when conversationId is absent, avoiding cross-window leaks.
     let lastCommitTs = session?.last_commit_ts || 0;
-    if (repoKey && branchSlug) {
+    if (!conversationId && repoKey && branchSlug) {
       const bc = this.db
         .prepare('SELECT last_commit_ts FROM branch_commits WHERE branch_key = ?')
         .get(`${repoKey}::${branchSlug}`);
@@ -192,14 +192,7 @@ export class SessionStateStore {
         lastCommitTs = bc.last_commit_ts;
       }
     }
-    if (!conversationId) {
-      const latestGlobal = this.db
-        .prepare('SELECT MAX(last_commit_ts) AS ts FROM branch_commits')
-        .get();
-      if (latestGlobal && Number(latestGlobal.ts || 0) > lastCommitTs) {
-        lastCommitTs = Number(latestGlobal.ts);
-      }
-    }
+
 
     if (turnStartTs > 0 && lastCommitTs >= turnStartTs) {
       return { shouldBlock: false, reason: 'already_committed_this_turn' };

@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { slugify } from '../utils/text.mjs';
 import { DOMAIN_LABELS, normalizeDomain } from '../utils/domain.mjs';
 
 function parseDateBoundary(input, endOfDay = false) {
@@ -73,14 +74,28 @@ export function buildWorkTimeline(
     .listAllWorkspaceThreads()
     .map((t) => ({ ...t, source: t.status === 'completed' ? 'completed' : 'active' }));
   const archivedThreads = store.listArchivedThreads();
-  const allWorkItems = [...activeThreads, ...archivedThreads].filter((t) => {
+  const inRangeWorkItems = [...activeThreads, ...archivedThreads].filter((t) => {
     if (!includeTemp && isTempOrSelftestEntry(t)) return false;
     if (!matchesRepo(t.repo_root, t.repoKey, t.thread_id)) return false;
-    if (!matchesDomain(t.domain)) return false;
     return inRange(t.updated_at || t.created_at);
   });
 
-  allWorkItems.sort((a, b) => Date.parse(b.updated_at || 0) - Date.parse(a.updated_at || 0));
+  // Filter the selected dates before deduplicating: a newer version outside the
+  // range must not hide a historical version that belongs to this report.
+  const timestamp = (item) => Date.parse(item.updated_at || item.created_at) || 0;
+  const newestFirst = (a, b) => timestamp(b) - timestamp(a) ||
+    Number(a.source === 'archived') - Number(b.source === 'archived') ||
+    (b.archive_mtime_ms || 0) - (a.archive_mtime_ms || 0) ||
+    String(b.filePath || '').localeCompare(String(a.filePath || ''));
+  inRangeWorkItems.sort(newestFirst);
+  const latestByThread = new Map();
+  for (const item of inRangeWorkItems) {
+    const key = JSON.stringify([item.repoKey, item.branchSlug, item.git_branch, slugify(item.thread_id)]);
+    if (!latestByThread.has(key)) latestByThread.set(key, item);
+  }
+  // Apply category filters to the latest version so old classifications do not
+  // reappear after a thread has been reclassified.
+  const allWorkItems = [...latestByThread.values()].filter((item) => matchesDomain(item.domain));
 
   // 2. Lessons distilled in range
   const lessons = store

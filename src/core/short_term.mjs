@@ -1,3 +1,4 @@
+import { searchThreads } from './thread_search.mjs';
 import { normalizeSpecSections } from '../storage/store.mjs';
 import { inferDomain } from '../utils/domain.mjs';
 import { resolveRepoContext } from '../utils/git.mjs';
@@ -80,48 +81,81 @@ export class ShortTermProcessor {
     let savedThread = null;
     if (payload.thread_id || payload.summary_1line || payload.progress_delta || payload.spec_sections) {
       const tid = slugify(payload.thread_id || payload.summary_1line || 'active-work');
-      const existing = this.store.readThread(ctx, ctx.branch, tid);
-      const delta = payload.progress_delta || {};
-
-      const confirmed = mergeUniqueRolling(existing?.confirmed, delta.confirmed, maxItems);
-      const ruled_out = mergeUniqueRolling(existing?.ruled_out, delta.ruled_out, maxItems);
-      // For open_next, replace if caller passes replace_open_next=true, otherwise rolling merge.
-      const open_next = payload.replace_open_next
-        ? (delta.open_next || []).map((s) => String(s).trim()).filter(Boolean).slice(0, maxItems)
-        : mergeUniqueRolling(existing?.open_next, delta.open_next, maxItems);
-
-      const spec_sections = mergeSpecSections(existing?.spec_sections, payload.spec_sections, {
-        replaceSpec: Boolean(payload.replace_spec),
-      });
-
-      const touched_files = [
-        ...new Set([...(existing?.touched_files || []), ...(payload.touched_files || [])]),
-      ].slice(-12);
-
-      const resolvedDomain = existing?.domain_locked
-        ? existing.domain
-        : inferDomain({
-            explicit: payload.domain || existing?.domain,
+      let resolutionCandidates = [];
+      let existingIdConflict = false;
+      savedThread = this.store.updateThread(ctx, ctx.branch, tid, (existing) => {
+        if (existing && payload.new_thread === true) {
+          existingIdConflict = true;
+          return null;
+        }
+        if (!existing && payload.new_thread !== true) {
+          resolutionCandidates = searchThreads(this.store, {
             repoRoot: ctx.repoRoot,
-            threadId: tid,
-            summary: payload.summary_1line || existing?.summary_1line,
-            text: [...Object.values(spec_sections), ...confirmed, ...ruled_out, ...open_next].join('\n'),
-          });
+            branch: ctx.branch,
+            query: payload.summary_1line || '',
+            touchedFiles: payload.touched_files || [],
+            limit: 5,
+          }).filter((candidate) => candidate.strong_match || candidate.match_type === 'summary_exact' || candidate.match_type === 'thread_id');
+          if (resolutionCandidates.length) return null;
+        }
+        const delta = payload.progress_delta || {};
 
-      savedThread = this.store.saveThread(ctx, ctx.branch, {
-        thread_id: tid,
-        status: payload.thread_status || 'working',
-        domain: resolvedDomain,
-        domain_locked: Boolean(existing?.domain_locked),
-        summary_1line: payload.summary_1line || existing?.summary_1line || tid,
-        touched_files,
-        last_agent: payload.agent_name || 'unknown',
-        created_at: existing?.created_at,
-        confirmed,
-        ruled_out,
-        open_next,
-        spec_sections,
+        const confirmed = mergeUniqueRolling(existing?.confirmed, delta.confirmed, maxItems);
+        const ruled_out = mergeUniqueRolling(existing?.ruled_out, delta.ruled_out, maxItems);
+        // For open_next, replace if caller passes replace_open_next=true, otherwise rolling merge.
+        const open_next = payload.replace_open_next
+          ? (delta.open_next || []).map((s) => String(s).trim()).filter(Boolean).slice(0, maxItems)
+          : mergeUniqueRolling(existing?.open_next, delta.open_next, maxItems);
+
+        const spec_sections = mergeSpecSections(existing?.spec_sections, payload.spec_sections, {
+          replaceSpec: Boolean(payload.replace_spec),
+        });
+
+        const touched_files = [
+          ...new Set([...(existing?.touched_files || []), ...(payload.touched_files || [])]),
+        ].slice(-12);
+
+        const resolvedDomain = existing?.domain_locked
+          ? existing.domain
+          : inferDomain({
+              explicit: payload.domain || existing?.domain,
+              repoRoot: ctx.repoRoot,
+              threadId: tid,
+              summary: payload.summary_1line || existing?.summary_1line,
+              text: [...Object.values(spec_sections), ...confirmed, ...ruled_out, ...open_next].join('\n'),
+            });
+
+        return {
+          thread_id: tid,
+          status: payload.thread_status || 'working',
+          domain: resolvedDomain,
+          domain_locked: Boolean(existing?.domain_locked),
+          summary_1line: payload.summary_1line || existing?.summary_1line || tid,
+          touched_files,
+          last_agent: payload.agent_name || 'unknown',
+          created_at: existing?.created_at,
+          confirmed,
+          ruled_out,
+          open_next,
+          spec_sections,
+        };
       });
+      if (existingIdConflict) {
+        return {
+          ok: false,
+          error: 'thread_id_exists',
+          thread_id: tid,
+          message: 'This thread ID already exists in the selected scope. Reuse it without new_thread, or choose a different ID for a separate task.',
+        };
+      }
+      if (resolutionCandidates.length) {
+        return {
+          ok: false,
+          error: 'thread_resolution_required',
+          candidates: resolutionCandidates,
+          message: 'Read the matching thread and reuse its ID, or set new_thread=true to confirm a separate task.',
+        };
+      }
     }
 
     const queuedFacts = [];
@@ -198,31 +232,14 @@ export class ShortTermProcessor {
       }
     }
     const ctx = resolveRepoContext(rawRepo || 'global', rawBranch);
-    let existing = this.store.readThread(ctx, ctx.branch, thread_id);
-    let targetCtx = ctx;
-    if (!existing && !repo_root && !cwd) {
-      const fallback = this.store
-        .listAllWorkspaceThreads()
-        .find((t) => t.thread_id === slugify(thread_id) || t.thread_id === thread_id);
-      if (fallback) {
-        targetCtx = {
-          repoRoot: fallback.repo_root || 'global',
-          repoName: fallback.repoKey,
-          repoKey: fallback.repoKey,
-          branch: fallback.git_branch || 'default',
-          branchSlug: fallback.branchSlug,
-          isGitRepo: false,
-        };
-        existing = fallback;
-      }
-    }
-    if (!existing) {
-      return { ok: false, error: `Thread not found: ${thread_id}` };
-    }
-    const updated = this.store.saveThread(targetCtx, targetCtx.branch, {
-      ...existing,
-      status: 'completed',
+    const updated = this.store.updateThread(ctx, ctx.branch, thread_id, (existing) => {
+      if (!existing || existing.source !== 'workspace') return null;
+      return { ...existing, status: 'completed' };
     });
+    if (!updated) {
+      return { ok: false, error: `Thread not found in the selected repository and branch: ${thread_id}` };
+    }
+
     return {
       ok: true,
       thread_id: updated.thread_id,

@@ -4,7 +4,10 @@ Zero-dependency client for the local multi-agent-memory HTTP service.
 All examples below are synthetic and contain no production records.
 
     mem = AgentMemoryClient(agent_name="demo-agent")
-    mem.commit_turn(
+    candidates = mem.search_threads("合成目录字段检查", repo_root="global")
+    # The host reads relevant candidates and decides which thread to reuse.
+    existing = mem.read_thread("demo-catalog", repo_root="global")
+    result = mem.commit_turn(
         repo_root="global",
         thread_id="demo-catalog",
         summary_1line="完成合成目录示例的字段检查",
@@ -18,6 +21,9 @@ All examples below are synthetic and contain no production records.
         confirmed=["确认合成示例的两个字段"],
         open_next=["为合成条目补充空名称测试"],
     )
+    # Inspect result["ok"] before treating a write as successful. A result with
+    # error="thread_resolution_required" contains candidates for host review.
+    # Set new_thread=True only after deciding this is a separate topic.
 
 Returned memory is local, but passing it to a hosted model sends it to that
 model provider. Review the data and provider policy before doing so.
@@ -139,6 +145,53 @@ class AgentMemoryClient:
         )
         return (res or {}).get("facts", [])
 
+    def search_threads(
+        self,
+        query: str,
+        repo_root: Optional[str] = None,
+        git_branch: Optional[str] = None,
+        conversation_id: str = "",
+        thread_id: Optional[str] = None,
+        touched_files: Optional[List[str]] = None,
+        limit: int = 5,
+    ) -> Optional[Dict[str, Any]]:
+        """Return read-only candidates; the host must read before choosing an ID.
+
+        A successful response contains query, count and threads. None indicates
+        that the service could not be reached, not that no matching thread exists.
+        """
+        return self._post(
+            "/v1/search-threads",
+            {
+                "repo_root": repo_root,
+                "git_branch": git_branch,
+                "conversation_id": conversation_id,
+                "query": query,
+                "thread_id": thread_id,
+                "touched_files": touched_files or [],
+                "limit": limit,
+            },
+        )
+
+    def read_thread(
+        self,
+        thread_id: str,
+        repo_root: Optional[str] = None,
+        git_branch: Optional[str] = None,
+        conversation_id: str = "",
+    ) -> Optional[Dict[str, Any]]:
+        """Read a complete thread in scope, without selecting or modifying it."""
+        res = self._post(
+            "/v1/read-thread",
+            {
+                "repo_root": repo_root,
+                "git_branch": git_branch,
+                "conversation_id": conversation_id,
+                "thread_id": thread_id,
+            },
+        )
+        return (res or {}).get("thread")
+
     def commit_turn(
         self,
         repo_root: str,
@@ -154,7 +207,16 @@ class AgentMemoryClient:
         candidate_facts: Optional[List[Dict[str, Any]]] = None,
         git_branch: Optional[str] = None,
         conversation_id: str = "",
+        new_thread: bool = False,
     ) -> Optional[Dict[str, Any]]:
+        """Return the complete write result, including thread resolution errors.
+
+        Do not treat a nonempty response as success: check result.get("ok").
+        On thread_resolution_required, read candidates and let the host decide
+        whether to reuse an ID or explicitly create a separate topic.
+        """
+        if not isinstance(new_thread, bool):
+            raise TypeError("new_thread must be a boolean")
         return self._post(
             "/v1/commit",
             {
@@ -163,6 +225,7 @@ class AgentMemoryClient:
                 "agent_name": self.agent_name,
                 "conversation_id": conversation_id,
                 "thread_id": thread_id,
+                "new_thread": new_thread,
                 "domain": domain,
                 "summary_1line": summary_1line,
                 "spec_sections": spec_sections or {},
